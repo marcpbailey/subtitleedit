@@ -22146,6 +22146,16 @@ public partial class MainViewModel :
         var sub = await ExtractMatroskaSubtitleAsync(matroska, matroskaSubtitleInfo.TrackNumber);
         var subtitle = new Subtitle();
         var format = Utilities.LoadMatroskaTextSubtitle(matroskaSubtitleInfo, matroska, sub, subtitle);
+        // Matroska WebVTT cues can arrive with leading blank lines (empty cue
+        // settings/identifier reconstructed by the parser); strip the leading whitespace
+        // so the editor and dirty-detection see clean cue text.
+        foreach (var p in subtitle.Paragraphs)
+        {
+            if (!string.IsNullOrEmpty(p.Text))
+            {
+                p.Text = p.Text.TrimStart();
+            }
+        }
         VideoCloseFile();
         ResetSubtitle(format);
         _subtitle = subtitle;

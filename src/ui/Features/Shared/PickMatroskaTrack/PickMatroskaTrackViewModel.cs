@@ -457,7 +457,9 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
                 cues.Add(new PreviewCueData
                 {
                     Number = p.Number,
-                    Text = p.Text,
+                    // Matroska WebVTT cues can carry leading blank lines from empty cue
+                    // settings or identifiers. Strip them so preview matches the editor.
+                    Text = (p.Text ?? string.Empty).TrimStart(),
                     Show = TimeSpan.FromMilliseconds(p.StartTime.TotalMilliseconds),
                     Duration = TimeSpan.FromMilliseconds(p.EndTime.TotalMilliseconds - p.StartTime.TotalMilliseconds),
                 });
