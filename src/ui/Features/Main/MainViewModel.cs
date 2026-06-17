@@ -171,6 +171,7 @@ using Nikse.SubtitleEdit.Features.Video.TextToSpeech.ReviewSpeech;
 using Nikse.SubtitleEdit.Features.Video.TextToSpeech.VoiceCloneConsent;
 using Nikse.SubtitleEdit.Features.Video.TransparentSubtitles;
 using Nikse.SubtitleEdit.Features.WebVtt;
+using Nikse.SubtitleEdit.Containers;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
 using static Nikse.SubtitleEdit.Logic.FindService;
@@ -768,6 +769,11 @@ public partial class MainViewModel :
     private readonly IPluginRunner _pluginRunner;
     private readonly IYtDlpDownloadService _ytDlpDownloadService;
     private readonly IUpdateCheckService _updateCheckService;
+    private readonly IFfmpegPathProvider _ffmpegPathProvider;
+
+    // FCCD: the open container document (e.g. MKV) when one is open; null on the standalone
+    // subtitle path. The loaded Subtitle is a view onto the active track of this document.
+    private IContainerDocument? _containerDocument;
 
     private bool IsEmpty => Subtitles.Count == 0 || (Subtitles.Count == 1 && string.IsNullOrEmpty(Subtitles[0].Text));
 
@@ -855,7 +861,8 @@ public partial class MainViewModel :
         IPluginCatalog pluginCatalog,
         IPluginRunner pluginRunner,
         IYtDlpDownloadService ytDlpDownloadService,
-        IUpdateCheckService updateCheckService)
+        IUpdateCheckService updateCheckService,
+        IFfmpegPathProvider ffmpegPathProvider)
     {
         _fileHelper = fileHelper;
         _folderHelper = folderHelper;
@@ -883,6 +890,7 @@ public partial class MainViewModel :
 
         // Let dialogs show the current subtitle file name in their title bar - see UiUtil.MakeWindowTitle.
         UiUtil.CurrentSubtitleFileNameProvider = () => _subtitleFileName;
+        _ffmpegPathProvider = ffmpegPathProvider;
 
         _loading = true;
         EditText = string.Empty;
@@ -2577,6 +2585,7 @@ public partial class MainViewModel :
         AddToRecentFiles(true);
         ResetSubtitle();
         ClearOcrImageSource();
+        DisposeContainerDocument();
         VideoCloseFile();
         AddToRecentFiles(false);
     }
@@ -2593,6 +2602,7 @@ public partial class MainViewModel :
         AddToRecentFiles(true);
         ResetSubtitle();
         ClearOcrImageSource();
+        DisposeContainerDocument();
         AddToRecentFiles(false);
     }
 
@@ -2604,6 +2614,19 @@ public partial class MainViewModel :
     {
         _ocrImageSourceHolder.Source = null;
         _ocrImageSourceHolder.FileName = null;
+    }
+
+    // FCCD: closes and clears the open container document (if any), so a standalone File>New
+    // or opening another document leaves no stale container state. Fires DocumentClosed.
+    private void DisposeContainerDocument()
+    {
+        if (_containerDocument == null)
+        {
+            return;
+        }
+
+        _containerDocument.Dispose();
+        _containerDocument = null;
     }
 
     private void ResetSubtitle(SubtitleFormat? format = null)
@@ -20595,6 +20618,9 @@ public partial class MainViewModel :
         {
             _opening = true;
 
+            // FCCD: opening any document replaces a previously-open container.
+            DisposeContainerDocument();
+
             if (FileUtil.IsMatroskaFileFast(fileName) && FileUtil.IsMatroskaFile(fileName))
             {
                 if (await ImportSubtitleFromMatroskaFile(fileName, videoFileName, skipLoadVideo))
@@ -21976,6 +22002,20 @@ public partial class MainViewModel :
         {
             matroska.Dispose();
             return false;
+        }
+
+        // FCCD: build the container document for this MKV. It owns track enumeration, the
+        // per-track working buffers, and the single-pass atomic save used by the wiring below.
+        // (The editor still loads the chosen track through the existing path for now.) Defensive:
+        // a container-layer failure must never break the proven standalone open path.
+        try
+        {
+            _containerDocument = ContainerFormatRegistry.Default.Open(fileName, _ffmpegPathProvider, TrackCodecRegistry.Default);
+        }
+        catch (Exception ex)
+        {
+            Se.LogError(ex);
+            _containerDocument = null;
         }
 
         if (subtitleList.Count > 1)

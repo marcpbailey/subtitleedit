@@ -273,6 +273,14 @@ public static class DependencyInjectionExtensions
         collection.AddTransient<IWindowService, WindowService>();
         collection.AddTransient<IZipUnpacker, ZipUnpacker>();
 
+        // FCCD container-document layer. LinkCast-free: the only injected seam is
+        // IFfmpegPathProvider, bound here to the PATH-resolving default. (A bundled-binary
+        // provider can be registered by an integration to override it.) The format/codec
+        // registries resolve to their shared Default singletons.
+        collection.AddSingleton<Nikse.SubtitleEdit.Containers.IFfmpegPathProvider, Nikse.SubtitleEdit.Containers.PathFfmpegProvider>();
+        collection.AddSingleton(_ => Nikse.SubtitleEdit.Containers.TrackCodecRegistry.Default);
+        collection.AddSingleton(_ => Nikse.SubtitleEdit.Containers.ContainerFormatRegistry.Default);
+
         // Download services
         // These two take an HttpClient like every other downloader, so they must be
         // registered the same way - plain AddTransient resolved the default client and
