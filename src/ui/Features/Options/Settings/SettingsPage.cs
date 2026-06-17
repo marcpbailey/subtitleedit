@@ -25,6 +25,10 @@ namespace Nikse.SubtitleEdit.Features.Options.Settings;
 
 public class SettingsPage : UserControl
 {
+    // FCCD: title shared by the "Containers" sidebar menu item and its settings section (the
+    // ScrollToSection command matches the menu text against the section Title).
+    private const string ContainersSectionTitle = "Containers";
+
     private readonly TextBox _searchBox;
     private readonly StackPanel _contentPanel;
     private readonly SettingsViewModel _vm;
@@ -919,6 +923,12 @@ public class SettingsPage : UserControl
                 })
             ]));
         }
+
+        sections.Add(new SettingsSection(ContainersSectionTitle, IconNames.Package, "#58c9b4",
+        [
+            MakeCheckboxSetting("Skip track picker when opening container documents",
+                nameof(_vm.SkipTrackPickerWhenOpeningContainer)),
+        ]));
 
         sections.Add(new SettingsSection(Se.Language.Options.Settings.FilesAndLogs, IconNames.FileMultiple, "#5fa8e0",
         [

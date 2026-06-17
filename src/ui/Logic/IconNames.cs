@@ -80,6 +80,7 @@ internal class IconNames
     public const string NewText = "mdi-invoice-text-plus-outline";
     public const string Next = "mdi-chevron-right";
     public const string Ocr = "mdi-ocr";
+    public const string Package = "mdi-package-variant";
     public const string Palette = "mdi-palette";
     public const string Robot = "mdi-robot";
     public const string PanRight = "mdi-pan-right";

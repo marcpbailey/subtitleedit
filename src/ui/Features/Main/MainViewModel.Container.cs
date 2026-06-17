@@ -17,6 +17,7 @@ using CommunityToolkit.Mvvm.Input;
 using Nikse.SubtitleEdit.Containers;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.ContainerFormats.Matroska;
+using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Features.Shared;
 using Nikse.SubtitleEdit.Features.Shared.PickMatroskaTrack;
 using Nikse.SubtitleEdit.Logic.Config;
@@ -260,28 +261,50 @@ public partial class MainViewModel
         try
         {
             // Only editable (codec-handled text) tracks appear in the selector; image/OCR tracks
-            // are preserved through muxing but not switchable here. Rebuild from scratch each time
-            // so the per-track dirty "*" (from ContainerTrackInfo.ToString) is always current.
+            // are preserved through muxing but not switchable here.
             var current = EditableContainerTracks();
-            ContainerTracks.Clear();
-            foreach (var t in current)
+
+            // Rebuild the items only when the track SET actually changed (add / delete / reorder).
+            // When it is unchanged, keep the existing ContainerTrackDisplay items and just refresh
+            // their dirty "*" labels in place. Rebuilding + re-selecting is what blanked the closed
+            // combo's shown value: the old null-then-set hack left the selection null whenever the
+            // active track was not in the freshly-rebuilt set.
+            if (ContainerTrackSetChanged(current))
             {
-                ContainerTracks.Add(new ContainerTrackDisplay(t));
+                ContainerTracks.Clear();
+                foreach (var t in current)
+                {
+                    ContainerTracks.Add(new ContainerTrackDisplay(t));
+                }
+
+                // Shortcut entries: "New track…" (opens the Picker in New) and "Edit tracks…"
+                // (opens the Picker to delete / edit metadata).
+                if (_containerDocument != null)
+                {
+                    ContainerTracks.Add(ContainerTrackDisplay.NewTrackEntry(NewTrackEntryLabel));
+                    ContainerTracks.Add(ContainerTrackDisplay.EditTracksEntry(EditTracksEntryLabel));
+                }
+            }
+            else
+            {
+                // Same set: refresh each per-track dirty "*" in place. The label is observable, so
+                // the closed combo updates via its DisplayMemberBinding without disturbing selection.
+                foreach (var d in ContainerTracks)
+                {
+                    d.Refresh();
+                }
             }
 
-            // Shortcut entries: "New track…" (opens the Picker in New) and "Edit tracks…"
-            // (opens the Picker to delete / edit metadata).
-            if (_containerDocument != null)
+            // Select the active track's display. Never leave the selection null — a null selected
+            // item shows blank in the closed combo — so fall back to the first real (non-sentinel)
+            // track when the active one is absent (e.g. just deleted).
+            var activeDisplay = ContainerTracks.FirstOrDefault(d => ReferenceEquals(d.Track, _activeContainerTrack))
+                                ?? ContainerTracks.FirstOrDefault(d => !d.IsSentinel);
+            if (!ReferenceEquals(SelectedContainerTrack, activeDisplay))
             {
-                ContainerTracks.Add(ContainerTrackDisplay.NewTrackEntry(NewTrackEntryLabel));
-                ContainerTracks.Add(ContainerTrackDisplay.EditTracksEntry(EditTracksEntryLabel));
+                SelectedContainerTrack = activeDisplay;
             }
 
-            var activeDisplay = ContainerTracks.FirstOrDefault(d => ReferenceEquals(d.Track, _activeContainerTrack));
-            // Force the closed combo box to re-render the active item's label (the dirty "*"
-            // refreshes on switch/save): re-assigning SelectedItem re-evaluates the selection box.
-            SelectedContainerTrack = null;
-            SelectedContainerTrack = activeDisplay;
             // Visible whenever a container is open (even single-track) so there is always a path to
             // the Track Picker (New / Edit tracks).
             IsContainerTrackSelectorVisible = _containerDocument != null;
@@ -290,6 +313,55 @@ public partial class MainViewModel
         {
             _switchingContainerTrack = false;
         }
+    }
+
+    // True when the toolbar selector's current real-track items no longer match (by reference and
+    // order) the given editable-track set — i.e. a rebuild is needed rather than a label refresh.
+    private bool ContainerTrackSetChanged(System.Collections.Generic.List<ContainerTrackInfo> current)
+    {
+        var existing = ContainerTracks.Where(d => !d.IsSentinel).Select(d => d.Track).ToList();
+        if (existing.Count != current.Count)
+        {
+            return true;
+        }
+
+        for (var i = 0; i < current.Count; i++)
+        {
+            if (!ReferenceEquals(existing[i], current[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Live dirty-marker refresh for the *active* container track, driven from the same signal that
+    /// updates the window-title "*" (<see cref="UpdateTitleStatus"/>, the 400 ms slow timer). It makes
+    /// the toolbar selector's "*" — and, on its next open, the Track Picker's blue track number —
+    /// appear as soon as the user edits a cue, without switching tracks or saving.
+    /// Only ever SETS dirty, never clears: a track edited then switched-away keeps its buffered edits
+    /// and must stay dirty; clearing happens on Save when the document commits its staged ops.
+    /// No-op on the standalone path (no active container track).
+    /// </summary>
+    private void RefreshActiveContainerTrackDirty()
+    {
+        if (_containerDocument == null || _activeContainerTrack == null || _activeContainerTrack.IsDirty)
+        {
+            return; // standalone path, or already marked dirty (label already shows "*")
+        }
+
+        if (IsEmpty || _changeSubtitleHash == GetFastHash())
+        {
+            return; // unedited since this track was loaded / saved
+        }
+
+        _activeContainerTrack.IsDirty = true;
+
+        // Refresh ONLY the active item's label in place — no rebuild, no SelectedItem reset (that is
+        // the blank-selection bug). The label is observable, so the closed combo updates via binding.
+        ContainerTracks.FirstOrDefault(d => ReferenceEquals(d.Track, _activeContainerTrack))?.Refresh();
     }
 
     /// <summary>
@@ -515,16 +587,30 @@ public partial class MainViewModel
         // Untitled (no path yet); the path is chosen on the first Save.
         _containerDocument = MkvContainerDocument.CreateNew(null, sourceMedia, _ffmpegPathProvider, TrackCodecRegistry.Default);
 
-        // Build the first track(s) via the picker; OK stays disabled until at least one exists.
-        var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
-            vm => vm.Initialize(null, new List<MatroskaTrackInfo>(), "Untitled", _containerDocument, openInNewAction: true));
-
-        var hasTrack = _containerDocument.SubtitleTracks.Count(t => !t.IsDeleted) > 0;
-        if (!result.OkPressed || !hasTrack)
+        if (Se.Settings.Containers.SkipTrackPicker)
         {
-            // Aborted or empty: discard and leave nothing behind (nothing was written).
-            DisposeContainerDocument();
-            return;
+            // Skip the picker: seed a single default WebVTT track (language "eng"), mirroring the
+            // picker's New action for an empty container. The track starts empty; the file is still
+            // written on the first Save, like any new document.
+            var newTrack = new ContainerTrackInfo(1, 0, "eng", string.Empty, "S_TEXT/WEBVTT") { IsDefault = true };
+            var emptyContent = new Subtitle();
+            var webvtt = new WebVTT();
+            _containerDocument.StageAdd(newTrack, emptyContent, webvtt);
+            _containerDocument.SyncTrackBuffer(newTrack, emptyContent, webvtt);
+        }
+        else
+        {
+            // Build the first track(s) via the picker; OK stays disabled until at least one exists.
+            var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
+                vm => vm.Initialize(null, new List<MatroskaTrackInfo>(), "Untitled", _containerDocument, openInNewAction: true));
+
+            var hasTrack = _containerDocument.SubtitleTracks.Count(t => !t.IsDeleted) > 0;
+            if (!result.OkPressed || !hasTrack)
+            {
+                // Aborted or empty: discard and leave nothing behind (nothing was written).
+                DisposeContainerDocument();
+                return;
+            }
         }
 
         // Do NOT write the file yet. The new track starts empty, and ffmpeg cannot mux an empty
