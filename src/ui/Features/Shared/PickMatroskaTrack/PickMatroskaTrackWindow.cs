@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
 using Nikse.SubtitleEdit.Logic.ValueConverters;
@@ -166,7 +167,11 @@ public class PickMatroskaTrackWindow : Window
                     Margin = new Thickness(2, 1),
                     [!TextBox.TextProperty] = new Binding(nameof(MatroskaTrackInfoDisplay.Name)) { Mode = BindingMode.TwoWay },
                 };
-                textBox.GotFocus += (_, _) => isEditingCell = true;
+                textBox.GotFocus += (_, _) =>
+                {
+                    isEditingCell = true;
+                    Dispatcher.UIThread.Post(textBox.SelectAll, DispatcherPriority.Background);
+                };
                 textBox.LostFocus += (_, _) => isEditingCell = false;
                 textBox.AttachedToVisualTree += (_, _) =>
                 {
@@ -211,6 +216,8 @@ public class PickMatroskaTrackWindow : Window
                 {
                     isEditingCell = true;
                     languageBox.IsDropDownOpen = true;
+                    Dispatcher.UIThread.Post(() =>
+                        languageBox.FindDescendantOfType<TextBox>()?.SelectAll(), DispatcherPriority.Background);
                 };
                 languageBox.LostFocus += (_, _) =>
                 {

@@ -85,6 +85,7 @@ public class Se
     public SeFormats Formats { get; set; } = new();
     public SeOcr Ocr { get; set; } = new();
     public SePlugins Plugins { get; set; } = new();
+    public SeContainers Containers { get; set; } = new();
     public static SeLanguage Language { get; set; } = new();
     public static Se Settings { get; set; } = new();
 
@@ -825,6 +826,11 @@ public class Se
         if (Settings.Plugins == null)
         {
             Settings.Plugins = new SePlugins();
+        }
+
+        if (Settings.Containers == null)
+        {
+            Settings.Containers = new SeContainers();
         }
 
         if (Settings.Tools.FixCommonErrors.Profiles.Count == 0)

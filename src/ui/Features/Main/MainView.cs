@@ -237,9 +237,9 @@ public class MainView : ViewBase
             return;
         }
 
-        Dispatcher.UIThread.Post(async () =>
-        {
-            await _vm.SubtitleOpen(fileName);
-        });
+        // PostSafe (not Post): a plain Post takes an Action, so an async lambda becomes async void
+        // and any exception after the first await (e.g. from the has-changes dialog inside
+        // OpenFileFromActivation) would be silently swallowed.
+        Dispatcher.UIThread.PostSafe(() => _vm.OpenFileFromActivation(fileName));
     }
 }
