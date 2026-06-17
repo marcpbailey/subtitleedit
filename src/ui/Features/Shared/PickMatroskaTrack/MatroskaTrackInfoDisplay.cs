@@ -21,6 +21,9 @@ public partial class MatroskaTrackInfoDisplay : ObservableObject
     // or null for the legacy/no-container picker. Used to stage delete / edit-metadata.
     public ContainerTrackInfo? ContainerTrack { get; set; }
 
+    // Transient: set on a freshly-added row so its Name cell focuses itself when realized.
+    public bool FocusName { get; set; }
+
     public MatroskaTrackInfoDisplay()
     {
         Codec = string.Empty;

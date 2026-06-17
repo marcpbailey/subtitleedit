@@ -561,12 +561,9 @@ public static class InitToolbar
             [!ComboBox.SelectedItemProperty] = new Binding(nameof(vm.SelectedContainerTrack)),
             [!Visual.IsVisibleProperty] = new Binding(nameof(vm.IsContainerTrackSelectorVisible)) { Source = vm },
             DataContext = vm,
-            ItemTemplate = new FuncDataTemplate<object>((item, _) =>
-                new TextBlock
-                {
-                    [!TextBlock.TextProperty] = new Binding(nameof(ContainerTrackDisplay.Label)),
-                    Width = 170,
-                }, true),
+            // Proven idiom (matches the working format/voice combos); the prior bare-TextBlock
+            // ItemTemplate dropped the first glyph of the selection-box text on some themes.
+            DisplayMemberBinding = new Binding(nameof(ContainerTrackDisplay.Label)),
         };
         stackPanelRight.Children.Add(comboBoxContainerTrack);
 
