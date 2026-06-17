@@ -522,32 +522,14 @@ public partial class MainViewModel
         var hasTrack = _containerDocument.SubtitleTracks.Count(t => !t.IsDeleted) > 0;
         if (!result.OkPressed || !hasTrack)
         {
-            // Aborted or empty: discard and leave nothing behind.
+            // Aborted or empty: discard and leave nothing behind (nothing was written).
             DisposeContainerDocument();
-            TryDeleteFile(path);
             return;
         }
 
-        bool saved;
-        try
-        {
-            saved = await _containerDocument.SaveAsync();
-        }
-        catch (Exception ex)
-        {
-            Se.LogError(ex);
-            saved = false;
-        }
-
-        if (!saved)
-        {
-            await ShowContainerSaveError(path, _containerDocument?.LastError ?? "ffmpeg mux failed");
-            DisposeContainerDocument();
-            TryDeleteFile(path);
-            return;
-        }
-
-        // Load the first editable track as the active editor view.
+        // Do NOT write the file yet. The new track starts empty, and ffmpeg cannot mux an empty
+        // subtitle stream; like any "New" document, the file is written on the first Save once the
+        // user has added cues. Load the (blank) track for editing; the document is dirty until then.
         var firstTrack = EditableContainerTracks().FirstOrDefault()
                          ?? _containerDocument.SubtitleTracks.FirstOrDefault(t => !t.IsDeleted);
         if (firstTrack != null)
@@ -557,8 +539,7 @@ public partial class MainViewModel
             SelectAndScrollToRow(0);
         }
 
-        // Render the container's base video so the new document shows it (it was used as the mux
-        // source). Best-effort; a failure to open the player must not fail the New Container.
+        // Render the chosen base video (it was used as the mux source). Best-effort.
         if (!string.IsNullOrEmpty(sourceMedia))
         {
             try
@@ -572,21 +553,6 @@ public partial class MainViewModel
         }
 
         AddToRecentFiles(false);
-        ShowStatus(string.Format(Se.Language.General.SavedChangesToX, path));
-    }
-
-    private static void TryDeleteFile(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch
-        {
-            // best effort — Cancel must leave nothing behind
-        }
+        ShowStatus("New container created — add subtitles, then Save.");
     }
 }
