@@ -170,8 +170,9 @@ public partial class MainViewModel
         try
         {
             var subtitleList = matroska.GetTracks(true);
+            var activeTrackNumber = _activeContainerTrack?.TrackNumber;
             var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
-                vm => vm.Initialize(matroska, subtitleList, path, _containerDocument, openInNewAction));
+                vm => vm.Initialize(matroska, subtitleList, path, _containerDocument, openInNewAction, activeTrackNumber));
 
             if (result.OkPressed && result.SelectedMatroskaTrack != null)
             {
@@ -291,7 +292,9 @@ public partial class MainViewModel
             // refreshes on switch/save): re-assigning SelectedItem re-evaluates the selection box.
             SelectedContainerTrack = null;
             SelectedContainerTrack = activeDisplay;
-            IsContainerTrackSelectorVisible = _containerDocument != null && current.Count > 1;
+            // Visible whenever a container is open (even single-track) so there is always a path to
+            // the Track Picker (New / Edit tracks).
+            IsContainerTrackSelectorVisible = _containerDocument != null;
         }
         finally
         {
@@ -484,32 +487,27 @@ public partial class MainViewModel
             path += ".mkv";
         }
 
-        // Resolve a base media file (video/audio) to mux the new subtitle track(s) into. A
-        // subtitle-only MKV is rarely useful, so use the open video if any, else offer to add one.
-        var sourceMedia = !string.IsNullOrEmpty(_videoFileName) && File.Exists(_videoFileName)
-            ? _videoFileName
-            : null;
-        if (sourceMedia == null)
+        // A new container has NO association with the currently-open document. Always offer to add
+        // a base video (don't inherit the old one); a subtitle-only MKV is allowed if declined.
+        string? sourceMedia = null;
+        var answer = await MessageBox.Show(Window, "New container",
+            "Add a video file as the base for the new container?",
+            MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+        if (answer == MessageBoxResult.Cancel)
         {
-            var answer = await MessageBox.Show(Window, "New container",
-                "Add a video file as the base for the new container?",
-                MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
-            if (answer == MessageBoxResult.Cancel)
-            {
-                return;
-            }
+            return;
+        }
 
-            if (answer == MessageBoxResult.Yes)
+        if (answer == MessageBoxResult.Yes)
+        {
+            var video = await _fileHelper.PickOpenVideoFile(Window, Se.Language.General.OpenVideoFileTitle);
+            if (!string.IsNullOrEmpty(video))
             {
-                var video = await _fileHelper.PickOpenVideoFile(Window, Se.Language.General.OpenVideoFileTitle);
-                if (!string.IsNullOrEmpty(video))
-                {
-                    sourceMedia = video;
-                }
+                sourceMedia = video;
             }
         }
 
-        // Reset to a clean slate (clearing any previously-open video) before creating the document.
+        // Fully detach the old document: clear its tracks and close its video before creating new.
         AddToRecentFiles(true);
         ResetSubtitle();
         DisposeContainerDocument();
