@@ -152,6 +152,15 @@ public sealed class MkvContainerDocument : IContainerDocument
     /// <inheritdoc/>
     public string? LastError => _lastError;
 
+    /// <inheritdoc/>
+    public void SetSourceMedia(string? path)
+    {
+        if (_isNew && string.IsNullOrEmpty(_sourceMediaPath) && !string.IsNullOrWhiteSpace(path))
+        {
+            _sourceMediaPath = path;
+        }
+    }
+
     // ── IContainerDocument: Track enumeration ─────────────────────────────────
 
     /// <inheritdoc/>

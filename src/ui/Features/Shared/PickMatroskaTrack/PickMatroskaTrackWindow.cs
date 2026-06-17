@@ -3,6 +3,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
@@ -119,7 +120,27 @@ public class PickMatroskaTrackWindow : Window
             Header = Se.Language.General.NumberSymbol,
             CellTheme = UiUtil.TableViewCellTheme,
             HeaderTheme = UiUtil.TableViewColumnHeaderTheme,
-            Binding = new Binding(nameof(MatroskaTrackInfoDisplay.TrackNumber)),
+            CellTemplate = new FuncDataTemplate<MatroskaTrackInfoDisplay>((row, _) =>
+            {
+                if (row == null)
+                {
+                    return new TextBlock();
+                }
+
+                var text = new TextBlock
+                {
+                    Text = row.TrackNumber.ToString(),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Margin = new Thickness(4, 0),
+                };
+                if (row.IsDirtyTrack)
+                {
+                    text.Foreground = Brushes.DodgerBlue;
+                }
+
+                return text;
+            }),
             Width = new GridLength(60),
         };
         var nameColumn = new SeTableViewColumn
@@ -253,7 +274,8 @@ public class PickMatroskaTrackWindow : Window
 
                 return new Button
                 {
-                    Content = "✕",
+                    Content = "⛔️",
+                    Background = Brushes.Transparent,
                     Padding = new Thickness(4, 0),
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,

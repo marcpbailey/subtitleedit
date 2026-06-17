@@ -218,6 +218,13 @@ public interface IContainerDocument : IDisposable
     /// <summary>The last save/remux error (e.g. ffmpeg stderr), or <c>null</c> if none.</summary>
     string? LastError { get; }
 
+    /// <summary>
+    /// For a not-yet-written (new) container with no base media yet, sets the media file whose
+    /// video/audio streams are muxed in on the first Save. No-op once a base is set or the
+    /// container has been written.
+    /// </summary>
+    void SetSourceMedia(string? path);
+
     // ── Track enumeration ────────────────────────────────────────────────────
 
     /// <summary>All subtitle tracks in the container (active + staged adds/deletes).</summary>

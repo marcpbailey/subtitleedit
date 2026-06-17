@@ -115,29 +115,62 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         _selectTrackNumber = selectTrackNumber;
         IsContainerMode = containerDocument != null;
         WindowTitle = string.Format(Se.Language.File.PickMatroskaTrackX, fileName);
-        foreach (var track in _matroskaTracks)
-        {
-            var containerTrack = containerDocument?.SubtitleTracks
-                .FirstOrDefault(t => t.TrackNumber == track.TrackNumber);
-            if (containerTrack is { IsDeleted: true })
-            {
-                continue; // already staged for deletion in a prior picker session
-            }
 
-            var display = new MatroskaTrackInfoDisplay
+        if (containerDocument != null)
+        {
+            // Container mode: list the document's CURRENT subtitle tracks (so staged-added tracks
+            // reappear and staged-deleted ones stay gone), mapping each to the file's track for
+            // preview/export when present (a staged-added track gets a synthetic one).
+            foreach (var ct in containerDocument.SubtitleTracks)
             {
-                TrackNumber = track.TrackNumber,
-                IsDefault = track.IsDefault,
-                IsForced = track.IsForced,
-                Codec = track.CodecId,
-                Language = track.Language,
-                Name = track.Name,
-                IsDefaultTrack = containerTrack?.IsDefault ?? track.IsDefault,
-                MatroskaTrackInfo = track,
-                ContainerTrack = containerTrack,
-            };
-            display.PropertyChanged += Row_PropertyChanged;
-            Tracks.Add(display);
+                if (ct.IsDeleted)
+                {
+                    continue;
+                }
+
+                var fileTrack = matroskaTracks.FirstOrDefault(t => t.TrackNumber == ct.TrackNumber);
+                var display = new MatroskaTrackInfoDisplay
+                {
+                    TrackNumber = ct.TrackNumber,
+                    IsDefault = ct.IsDefault,
+                    IsForced = fileTrack?.IsForced ?? false,
+                    Codec = ct.CodecId,
+                    Language = ct.Language,
+                    Name = ct.Title,
+                    IsDefaultTrack = ct.IsDefault,
+                    ContainerTrack = ct,
+                    MatroskaTrackInfo = fileTrack ?? new MatroskaTrackInfo
+                    {
+                        TrackNumber = ct.TrackNumber,
+                        CodecId = ct.CodecId,
+                        Language = ct.Language,
+                        Name = ct.Title,
+                        IsSubtitle = true,
+                    },
+                };
+                display.PropertyChanged += Row_PropertyChanged;
+                Tracks.Add(display);
+            }
+        }
+        else
+        {
+            // Legacy (no container): list the file's tracks (select/preview/export only).
+            foreach (var track in matroskaTracks)
+            {
+                var display = new MatroskaTrackInfoDisplay
+                {
+                    TrackNumber = track.TrackNumber,
+                    IsDefault = track.IsDefault,
+                    IsForced = track.IsForced,
+                    Codec = track.CodecId,
+                    Language = track.Language,
+                    Name = track.Name,
+                    IsDefaultTrack = track.IsDefault,
+                    MatroskaTrackInfo = track,
+                };
+                display.PropertyChanged += Row_PropertyChanged;
+                Tracks.Add(display);
+            }
         }
 
         // A container declares a single default. If the file marked several, keep the first; if it
@@ -535,7 +568,16 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
 
         foreach (var track in _pendingDeletes)
         {
-            _containerDocument.StageDelete(track);
+            // A track added (and staged) in a prior session is un-staged; a real file track is
+            // staged for deletion.
+            if (track.IsAdded)
+            {
+                _containerDocument.RemoveStagedTrack(track);
+            }
+            else
+            {
+                _containerDocument.StageDelete(track);
+            }
         }
     }
 
