@@ -25,8 +25,9 @@ namespace Nikse.SubtitleEdit.Features.Main;
 
 public partial class MainViewModel
 {
-    // Label for the toolbar selector's "New track…" shortcut entry.
+    // Labels for the toolbar selector's shortcut entries.
     private const string NewTrackEntryLabel = "New track…";
+    private const string EditTracksEntryLabel = "Edit tracks…";
 
     // The container subtitle track currently shown in the editor (the active view), or null
     // on the standalone path / when an image (OCR) track is the current view.
@@ -110,10 +111,12 @@ public partial class MainViewModel
             return;
         }
 
-        if (display.IsNewTrackEntry)
+        if (display.IsSentinel)
         {
-            // "New track…": restore the visible selection to the active track, then open the
-            // Track Picker pre-triggered into its New action. Guard against double-open.
+            // "New track…" / "Edit tracks…": restore the visible selection to the active track,
+            // then open the Track Picker (New mode auto-triggers its New action). Guard against
+            // double-open.
+            var openInNew = display.Kind == ContainerTrackDisplayKind.NewTrack;
             EnsureContainerTrackSelector();
             if (_openingTrackPicker)
             {
@@ -124,7 +127,7 @@ public partial class MainViewModel
             {
                 try
                 {
-                    await OpenTrackPickerForNew();
+                    await OpenTrackPicker(openInNew);
                 }
                 catch (Exception ex)
                 {
@@ -144,11 +147,12 @@ public partial class MainViewModel
     }
 
     /// <summary>
-    /// Opens the Track Picker on the current container, pre-triggered into the New action (the
-    /// toolbar "New track…" shortcut). Re-opens the MKV read-only for the picker's existing-track
-    /// preview; staged adds are reflected in the selector when it closes.
+    /// Opens the Track Picker on the current container (the toolbar "New track…" / "Edit tracks…"
+    /// shortcuts). When <paramref name="openInNewAction"/> is true the picker pre-triggers its New
+    /// action. Re-opens the MKV read-only for the picker's existing-track preview; staged edits are
+    /// reflected in the selector when it closes.
     /// </summary>
-    private async Task OpenTrackPickerForNew()
+    private async Task OpenTrackPicker(bool openInNewAction)
     {
         if (_containerDocument == null)
         {
@@ -167,7 +171,7 @@ public partial class MainViewModel
         {
             var subtitleList = matroska.GetTracks(true);
             var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
-                vm => vm.Initialize(matroska, subtitleList, path, _containerDocument, openInNewAction: true));
+                vm => vm.Initialize(matroska, subtitleList, path, _containerDocument, openInNewAction));
 
             if (result.OkPressed && result.SelectedMatroskaTrack != null)
             {
@@ -273,14 +277,20 @@ public partial class MainViewModel
                     ContainerTracks.Add(new ContainerTrackDisplay(t));
                 }
 
-                // "New track…" shortcut: opens the Track Picker in its New action.
+                // Shortcut entries: "New track…" (opens the Picker in New) and "Edit tracks…"
+                // (opens the Picker to delete / edit metadata).
                 if (_containerDocument != null)
                 {
                     ContainerTracks.Add(ContainerTrackDisplay.NewTrackEntry(NewTrackEntryLabel));
+                    ContainerTracks.Add(ContainerTrackDisplay.EditTracksEntry(EditTracksEntryLabel));
                 }
             }
 
-            SelectedContainerTrack = ContainerTracks.FirstOrDefault(d => ReferenceEquals(d.Track, _activeContainerTrack));
+            var activeDisplay = ContainerTracks.FirstOrDefault(d => ReferenceEquals(d.Track, _activeContainerTrack));
+            // Force the closed combo box to re-render the active item's label (the dirty "*"
+            // refreshes on switch/save): re-assigning SelectedItem re-evaluates the selection box.
+            SelectedContainerTrack = null;
+            SelectedContainerTrack = activeDisplay;
             IsContainerTrackSelectorVisible = _containerDocument != null && current.Count > 1;
         }
         finally
@@ -310,6 +320,7 @@ public partial class MainViewModel
             return true;
         }
 
+        var savePath = _containerDocument.FilePath;
         bool ok;
         try
         {
@@ -318,17 +329,13 @@ public partial class MainViewModel
         catch (Exception ex)
         {
             Se.LogError(ex);
-            await MessageBox.Show(Window!, Se.Language.General.Error,
-                string.Format(Se.Language.General.CouldNotSaveFileXErrorY, _containerDocument.FilePath, ex.Message),
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            await ShowContainerSaveError(savePath, ex.Message);
             return false;
         }
 
         if (!ok)
         {
-            await MessageBox.Show(Window!, Se.Language.General.Error,
-                string.Format(Se.Language.General.CouldNotSaveFileXErrorY, _containerDocument.FilePath, "ffmpeg remux failed"),
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            await ShowContainerSaveError(savePath, _containerDocument.LastError ?? "ffmpeg remux failed");
             return false;
         }
 
@@ -336,14 +343,28 @@ public partial class MainViewModel
         // the per-track dirty markers in the toolbar selector.
         _changeSubtitleHash = GetFastHash();
         EnsureContainerTrackSelector();
-        ShowStatus(string.Format(Se.Language.General.SavedChangesToX, _containerDocument.FilePath));
+        ShowStatus(string.Format(Se.Language.General.SavedChangesToX, savePath));
         return true;
     }
 
+    // Shows a save/remux failure with the ffmpeg detail (trimmed) for diagnosis.
+    private async Task ShowContainerSaveError(string path, string? detail)
+    {
+        var d = string.IsNullOrWhiteSpace(detail) ? "unknown error" : detail.Trim();
+        if (d.Length > 600)
+        {
+            d = d.Substring(d.Length - 600);
+        }
+
+        await MessageBox.Show(Window!, Se.Language.General.Error,
+            string.Format(Se.Language.General.CouldNotSaveFileXErrorY, path, d),
+            MessageBoxButtons.OK, MessageBoxIcon.Error);
+    }
+
     /// <summary>
-    /// FCCD Save As for an open container: write the whole container (all tracks + pending
-    /// edits) to a new .mkv. The original file is untouched and stays the open document. This
-    /// is NOT a single-track export (that lives in the Track Picker).
+    /// FCCD Save As for an open container: write the whole container (all tracks + pending edits)
+    /// to a new .mkv, then switch to editing that new file (standard Save As). The original file on
+    /// disk is left untouched. This is NOT a single-track export (that lives in the Track Picker).
     /// </summary>
     private async Task<bool> SaveContainerAs()
     {
@@ -364,8 +385,12 @@ public partial class MainViewModel
             return false;
         }
 
-        // Fold the active view's edits in so the new container includes them; the original
-        // document keeps its pending edits (Save As does not commit them).
+        if (!destination.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase))
+        {
+            destination += ".mkv";
+        }
+
+        // Fold the active view's edits in so the new container includes them.
         SyncActiveContainerTrackIfDirty();
 
         bool ok;
@@ -376,24 +401,37 @@ public partial class MainViewModel
         catch (Exception ex)
         {
             Se.LogError(ex);
-            await MessageBox.Show(Window!, Se.Language.General.Error,
-                string.Format(Se.Language.General.CouldNotSaveFileXErrorY, destination, ex.Message),
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            await ShowContainerSaveError(destination, ex.Message);
             return false;
         }
 
         if (!ok)
         {
-            await MessageBox.Show(Window!, Se.Language.General.Error,
-                string.Format(Se.Language.General.CouldNotSaveFileXErrorY, destination, "ffmpeg remux failed"),
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            await ShowContainerSaveError(destination, _containerDocument.LastError ?? "ffmpeg remux failed");
             return false;
         }
 
-        // The active view's edits are now synced into the buffer and written to the copy; the
-        // original document keeps its pending edits, so re-baseline only the editor's clean hash
-        // (the document stays dirty) to avoid a redundant re-sync on the next track switch.
-        _changeSubtitleHash = GetFastHash();
+        // Standard Save As: the new file becomes the open document (the original on disk is
+        // untouched). Switch to it, keeping the active track if it still exists.
+        var activeTrackNumber = _activeContainerTrack?.TrackNumber;
+        DisposeContainerDocument();
+        try
+        {
+            _containerDocument = ContainerFormatRegistry.Default.Open(destination, _ffmpegPathProvider, TrackCodecRegistry.Default);
+        }
+        catch (Exception ex)
+        {
+            Se.LogError(ex);
+            _containerDocument = null;
+        }
+
+        var track = _containerDocument?.SubtitleTracks.FirstOrDefault(t => t.TrackNumber == activeTrackNumber)
+                    ?? EditableContainerTracks().FirstOrDefault();
+        if (track != null)
+        {
+            LoadContainerTrack(track, closeVideo: false);
+        }
+
         ShowStatus(string.Format(Se.Language.General.SavedChangesToX, destination));
         return true;
     }
@@ -435,7 +473,7 @@ public partial class MainViewModel
             return;
         }
 
-        var path = await _fileHelper.PickSaveFile(Window, new[] { ("Matroska", ".mkv") }, "New", "New container");
+        var path = await _fileHelper.PickSaveFile(Window, new[] { ("Matroska", ".mkv") }, "Untitled", "New container");
         if (string.IsNullOrEmpty(path))
         {
             return;
@@ -446,13 +484,42 @@ public partial class MainViewModel
             path += ".mkv";
         }
 
-        // Reset to a clean slate, then create the (not-yet-written) container document.
+        // Resolve a base media file (video/audio) to mux the new subtitle track(s) into. A
+        // subtitle-only MKV is rarely useful, so use the open video if any, else offer to add one.
+        var sourceMedia = !string.IsNullOrEmpty(_videoFileName) && File.Exists(_videoFileName)
+            ? _videoFileName
+            : null;
+        if (sourceMedia == null)
+        {
+            var answer = await MessageBox.Show(Window, "New container",
+                "Add a video file as the base for the new container?",
+                MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            if (answer == MessageBoxResult.Cancel)
+            {
+                return;
+            }
+
+            if (answer == MessageBoxResult.Yes)
+            {
+                var video = await _fileHelper.PickOpenVideoFile(Window, Se.Language.General.OpenVideoFileTitle);
+                if (!string.IsNullOrEmpty(video))
+                {
+                    sourceMedia = video;
+                }
+            }
+        }
+
+        // Reset to a clean slate, then create the (not-yet-written) container document. Keep the
+        // video open when it is the container's base.
         AddToRecentFiles(true);
         ResetSubtitle();
         DisposeContainerDocument();
-        VideoCloseFile();
+        if (sourceMedia == null || !string.Equals(sourceMedia, _videoFileName, StringComparison.OrdinalIgnoreCase))
+        {
+            VideoCloseFile();
+        }
 
-        _containerDocument = MkvContainerDocument.CreateNew(path, _ffmpegPathProvider, TrackCodecRegistry.Default);
+        _containerDocument = MkvContainerDocument.CreateNew(path, sourceMedia, _ffmpegPathProvider, TrackCodecRegistry.Default);
 
         // Build the first track(s) via the picker; OK stays disabled until at least one exists.
         var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
@@ -480,16 +547,15 @@ public partial class MainViewModel
 
         if (!saved)
         {
-            await MessageBox.Show(Window!, Se.Language.General.Error,
-                string.Format(Se.Language.General.CouldNotSaveFileXErrorY, path, "ffmpeg mux failed"),
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            await ShowContainerSaveError(path, _containerDocument?.LastError ?? "ffmpeg mux failed");
             DisposeContainerDocument();
             TryDeleteFile(path);
             return;
         }
 
-        // Load the first track as the active editor view.
-        var firstTrack = _containerDocument.SubtitleTracks.FirstOrDefault(t => !t.IsDeleted);
+        // Load the first editable track as the active editor view.
+        var firstTrack = EditableContainerTracks().FirstOrDefault()
+                         ?? _containerDocument.SubtitleTracks.FirstOrDefault(t => !t.IsDeleted);
         if (firstTrack != null)
         {
             _subtitleFileName = Path.GetFileNameWithoutExtension(path);
