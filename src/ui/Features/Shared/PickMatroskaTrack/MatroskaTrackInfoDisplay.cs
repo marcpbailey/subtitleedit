@@ -11,9 +11,10 @@ public partial class MatroskaTrackInfoDisplay : ObservableObject
     public bool IsForced { get; set; }
     public string Codec { get; set; }
 
-    // Language/Name are observable so a staged Edit-metadata refreshes the grid row in place.
+    // Language/Name/IsDefaultTrack are observable so inline edits refresh the grid row in place.
     [ObservableProperty] private string _language;
     [ObservableProperty] private string _name;
+    [ObservableProperty] private bool _isDefaultTrack;
 
     public MatroskaTrackInfo MatroskaTrackInfo { get; set; }
 

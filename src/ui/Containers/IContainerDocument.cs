@@ -103,6 +103,9 @@ public sealed class ContainerTrackInfo
     /// <summary>Matroska CodecId (e.g. <c>"S_TEXT/WEBVTT"</c>).</summary>
     public string CodecId { get; }
 
+    /// <summary>True when this track is the container's default subtitle track.</summary>
+    public bool IsDefault { get; set; }
+
     /// <summary>True when this track has unsaved edits in the current session.</summary>
     public bool IsDirty { get; internal set; }
 
@@ -211,6 +214,9 @@ public interface IContainerDocument : IDisposable
 
     /// <summary>True when any track in this document has unsaved edits.</summary>
     bool IsDirty { get; }
+
+    /// <summary>The last save/remux error (e.g. ffmpeg stderr), or <c>null</c> if none.</summary>
+    string? LastError { get; }
 
     // ── Track enumeration ────────────────────────────────────────────────────
 
