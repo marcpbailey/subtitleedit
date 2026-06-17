@@ -593,7 +593,10 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             .Select(t => t.CodecId)
             .FirstOrDefault(c => !string.IsNullOrEmpty(c) && c.Contains("WEBVTT", StringComparison.OrdinalIgnoreCase))
             ?? "S_TEXT/WEBVTT";
-        return new ContainerTrackInfo(trackNumber, subtitleStreamIndex, language, title, codecId);
+        // Default a blank name to "Track N" (helps users and testing); an explicit title (e.g. an
+        // imported file's name) is kept as-is.
+        var trackTitle = string.IsNullOrWhiteSpace(title) ? $"Track {trackNumber}" : title;
+        return new ContainerTrackInfo(trackNumber, subtitleStreamIndex, language, trackTitle, codecId);
     }
 
     private MatroskaTrackInfoDisplay AddTrackRow(ContainerTrackInfo track, bool isSessionNew, Subtitle? pending, SubtitleFormat? format)

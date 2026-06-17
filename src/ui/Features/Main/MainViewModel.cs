@@ -3919,7 +3919,10 @@ public partial class MainViewModel :
             return;
         }
 
-        if (IsEmpty)
+        // A container with an empty active track is still saveable — the container has a compound
+        // dirty status (other tracks / staged ops) — so the "nothing loaded" guard applies only to
+        // the standalone path.
+        if (IsEmpty && !(_containerDocument != null && _activeContainerTrack != null))
         {
             ShowSubtitleNotLoadedMessage();
             return;
@@ -20635,6 +20638,13 @@ public partial class MainViewModel :
             return;
         }
 
+        // A Track Picker is modally open: ignore the activation entirely (don't even prompt). Opening
+        // another document now would dispose the container the picker still holds → crash on its OK.
+        if (_trackPickerOpen)
+        {
+            return;
+        }
+
         // Re-fired activation for the file already opening / open: ignore silently (no gate, no
         // prompt). Mirrors SubtitleOpen's dedupe so the launch/activation storm stays a no-op.
         if (SamePath(fileName, _openingFileName) ||
@@ -20662,6 +20672,14 @@ public partial class MainViewModel :
         int desiredAudioTrackId = -1)
     {
         if (string.IsNullOrEmpty(fileName))
+        {
+            return;
+        }
+
+        // Refuse to open another document while a Track Picker is modally open (e.g. via a macOS
+        // app-icon / Finder activation, which bypasses in-app modality). Disposing the current
+        // container now would crash the picker on its OK (ObjectDisposedException).
+        if (_trackPickerOpen)
         {
             return;
         }
@@ -22135,28 +22153,32 @@ public partial class MainViewModel :
 
         if (subtitleList.Count > 1)
         {
+            // Mark the picker open synchronously (before the posted lambda runs) so a concurrent
+            // open — e.g. a macOS app-icon activation — is refused for the whole time it is modal.
+            _trackPickerOpen = true;
             Dispatcher.UIThread.Post(async void () =>
             {
-                var result =
-                    await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(vm => { vm.Initialize(matroska, subtitleList, fileName, _containerDocument); });
-                if (result.OkPressed && result.SelectedMatroskaTrack != null)
+                try
                 {
-                    if (await LoadMatroskaSubtitle(result.SelectedMatroskaTrack, matroska, fileName, skipLoadVideo,
-                            result.GetPreParsedBluRaySubtitles(result.SelectedMatroskaTrack.TrackNumber)))
+                    var result =
+                        await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(vm =>
+                        {
+                            vm.Initialize(matroska, subtitleList, fileName, _containerDocument);
+                        });
+                    if (result.OkPressed && result.SelectedMatroskaTrack != null)
                     {
-                        if (!IsImageSubtitleTrack(result.SelectedMatroskaTrack))
+                        if (await LoadMatroskaSubtitle(result.SelectedMatroskaTrack, matroska, fileName, skipLoadVideo,
+                                result.GetPreParsedBluRaySubtitles(result.SelectedMatroskaTrack.TrackNumber)))
                         {
                             // File name + "converted" flag are set by LoadMatroskaSubtitle itself, so the
                             // auto-import (single track) path gets them too - it used to stay "Untitled"
                             // until the first save (#12848).
                             SelectAndScrollToRow(0);
 
-                            if (Se.Settings.Video.AutoOpen)
+                            if (Se.Settings.Video.AutoOpen &&
+                                fileName.EndsWith("mkv", StringComparison.OrdinalIgnoreCase))
                             {
-                                if (fileName.EndsWith("mkv", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    await VideoOpenFile(fileName);
-                                }
+                                await VideoOpenFile(fileName);
                             }
 
                             // Put keyboard focus on the grid so shortcuts (e.g. Ctrl+S) work right
@@ -22165,8 +22187,11 @@ public partial class MainViewModel :
                         }
                     }
                 }
-
-                matroska.Dispose();
+                finally
+                {
+                    matroska.Dispose();
+                    _trackPickerOpen = false;
+                }
             });
         }
         else
@@ -22999,6 +23024,17 @@ public partial class MainViewModel :
 
     private async Task<bool> SaveSubtitle(bool isAutoSave = false)
     {
+        // FCCD: an open container saves through the document (atomic remux of all edited tracks)
+        // rather than the standalone single-file writer. This MUST precede the empty-subtitles guard
+        // below: a container has a COMPOUND dirty status (other tracks may carry edits or staged
+        // add/delete/metadata ops), so an empty active track is NOT "nothing to save". Only when a
+        // subtitle track is the active view — image/OCR tracks have no _activeContainerTrack and
+        // fall through to the standalone path.
+        if (_containerDocument != null && _activeContainerTrack != null)
+        {
+            return await SaveContainerDocument();
+        }
+
         if (Subtitles == null || !Subtitles.Any())
         {
             if (!isAutoSave)
@@ -23007,14 +23043,6 @@ public partial class MainViewModel :
             }
 
             return false;
-        }
-
-        // FCCD: an open container saves through the document (atomic remux of all edited tracks)
-        // rather than the standalone single-file writer. Only when a subtitle track is the active
-        // view — image/OCR tracks have no _activeContainerTrack and fall through to standalone.
-        if (_containerDocument != null && _activeContainerTrack != null)
-        {
-            return await SaveContainerDocument();
         }
 
         if (string.IsNullOrEmpty(_subtitleFileName) || _converted)
@@ -29439,6 +29467,11 @@ public partial class MainViewModel :
         AdjustTeletextRowForLineCountChange(selectedSubtitle);
         MakeSubtitleTextInfo(selectedSubtitle.Text, selectedSubtitle);
         _updateAudioVisualizer = true;
+
+        // FCCD: mark the active container track dirty immediately on a text edit (event-driven),
+        // rather than waiting up to 400 ms for the slow-timer poll. The timer stays the backstop for
+        // non-text edits (timing changes via the waveform/grid). No-op on the standalone path.
+        RefreshActiveContainerTrackDirty();
     }
 
     private Guid _teletextLineCountSubtitleId;
