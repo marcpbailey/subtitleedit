@@ -6,26 +6,47 @@
 // the document's working buffers and are flushed by a single atomic Save.
 
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Nikse.SubtitleEdit.Containers;
 using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.ContainerFormats.Matroska;
 using Nikse.SubtitleEdit.Features.Shared;
+using Nikse.SubtitleEdit.Features.Shared.PickMatroskaTrack;
 using Nikse.SubtitleEdit.Logic.Config;
 
 namespace Nikse.SubtitleEdit.Features.Main;
 
 public partial class MainViewModel
 {
+    // Label for the toolbar selector's "New track…" shortcut entry.
+    private const string NewTrackEntryLabel = "New track…";
+
     // The container subtitle track currently shown in the editor (the active view), or null
     // on the standalone path / when an image (OCR) track is the current view.
     private ContainerTrackInfo? _activeContainerTrack;
 
     // Re-entrancy guard while the toolbar track-selector list / selection is set programmatically.
     private bool _switchingContainerTrack;
+
+    // Guard so the "New track…" shortcut cannot open two Track Pickers on the same document.
+    private bool _openingTrackPicker;
+
+    // The container subtitle tracks an editor codec can actually handle (text tracks today).
+    // Image/OCR tracks (PGS/DVBSUB/VOBSUB/TextST) are preserved through muxing but never edited
+    // through the document, so they are excluded from the selector and the active-view path.
+    private System.Collections.Generic.List<ContainerTrackInfo> EditableContainerTracks() =>
+        _containerDocument == null
+            ? new System.Collections.Generic.List<ContainerTrackInfo>()
+            : _containerDocument.SubtitleTracks
+                .Where(t => !t.IsDeleted && TrackCodecRegistry.Default.Find(t.CodecId) != null)
+                .ToList();
 
     // Toolbar track selector. Visible only for an open container document with more than one
     // subtitle track. Items are ContainerTrackDisplay wrappers (observable label = dirty "*").
@@ -47,7 +68,9 @@ public partial class MainViewModel
     /// </summary>
     private void LoadContainerTrack(ContainerTrackInfo track, bool closeVideo)
     {
-        if (_containerDocument == null)
+        // Only codec-handled (text) tracks become the editor view; image/OCR tracks are never
+        // loaded through the document (they would parse to empty and a Save would corrupt them).
+        if (_containerDocument == null || TrackCodecRegistry.Default.Find(track.CodecId) == null)
         {
             return;
         }
@@ -87,6 +110,30 @@ public partial class MainViewModel
             return;
         }
 
+        if (display.IsNewTrackEntry)
+        {
+            // "New track…": restore the visible selection to the active track, then open the
+            // Track Picker pre-triggered into its New action. Guard against double-open.
+            EnsureContainerTrackSelector();
+            if (_openingTrackPicker)
+            {
+                return;
+            }
+
+            Dispatcher.UIThread.Post(async void () =>
+            {
+                try
+                {
+                    await OpenTrackPickerForNew();
+                }
+                catch (Exception ex)
+                {
+                    Se.LogError(ex);
+                }
+            });
+            return;
+        }
+
         if (display.Track == null || ReferenceEquals(display.Track, _activeContainerTrack))
         {
             return;
@@ -94,6 +141,79 @@ public partial class MainViewModel
 
         SyncActiveContainerTrackIfDirty();
         LoadContainerTrack(display.Track, closeVideo: false);
+    }
+
+    /// <summary>
+    /// Opens the Track Picker on the current container, pre-triggered into the New action (the
+    /// toolbar "New track…" shortcut). Re-opens the MKV read-only for the picker's existing-track
+    /// preview; staged adds are reflected in the selector when it closes.
+    /// </summary>
+    private async Task OpenTrackPickerForNew()
+    {
+        if (_containerDocument == null)
+        {
+            return;
+        }
+
+        var path = _containerDocument.FilePath;
+        if (!File.Exists(path))
+        {
+            return; // a not-yet-written New Container is handled by its own flow
+        }
+
+        _openingTrackPicker = true;
+        var matroska = new MatroskaFile(path);
+        try
+        {
+            var subtitleList = matroska.GetTracks(true);
+            var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
+                vm => vm.Initialize(matroska, subtitleList, path, _containerDocument, openInNewAction: true));
+
+            if (result.OkPressed && result.SelectedMatroskaTrack != null)
+            {
+                var track = _containerDocument.SubtitleTracks
+                    .FirstOrDefault(t => t.TrackNumber == result.SelectedMatroskaTrack.TrackNumber);
+                if (track != null)
+                {
+                    SyncActiveContainerTrackIfDirty();
+                    LoadContainerTrack(track, closeVideo: false);
+                }
+            }
+
+            // If the active track was deleted in the picker, fall back to a valid one.
+            EnsureActiveContainerTrackLoaded();
+            EnsureContainerTrackSelector();
+        }
+        finally
+        {
+            matroska.Dispose();
+            _openingTrackPicker = false;
+        }
+    }
+
+    /// <summary>
+    /// Ensures the active editor view points at a still-present editable track. If the active
+    /// track was deleted (e.g. via the Picker), loads the first remaining editable track so the
+    /// editor and selector never reference a removed track.
+    /// </summary>
+    private void EnsureActiveContainerTrackLoaded()
+    {
+        if (_containerDocument == null)
+        {
+            return;
+        }
+
+        var editable = EditableContainerTracks();
+        if (_activeContainerTrack != null && !_activeContainerTrack.IsDeleted && editable.Contains(_activeContainerTrack))
+        {
+            return;
+        }
+
+        var first = editable.FirstOrDefault();
+        if (first != null)
+        {
+            LoadContainerTrack(first, closeVideo: false);
+        }
     }
 
     /// <summary>
@@ -105,6 +225,11 @@ public partial class MainViewModel
         if (_containerDocument == null || _activeContainerTrack == null || IsEmpty)
         {
             return;
+        }
+
+        if (_activeContainerTrack.IsDeleted)
+        {
+            return; // never write editor content back into a track staged for deletion
         }
 
         if (_changeSubtitleHash == GetFastHash())
@@ -127,8 +252,9 @@ public partial class MainViewModel
         _switchingContainerTrack = true;
         try
         {
-            var current = _containerDocument?.SubtitleTracks.Where(t => !t.IsDeleted).ToList()
-                          ?? new System.Collections.Generic.List<ContainerTrackInfo>();
+            // Only editable (codec-handled text) tracks appear in the selector; image/OCR tracks
+            // are preserved through muxing but not switchable here.
+            var current = EditableContainerTracks();
             var existing = ContainerTracks.Where(d => d.Track != null).Select(d => d.Track!).ToList();
             var sameSet = existing.Count == current.Count && existing.All(current.Contains);
 
@@ -145,6 +271,12 @@ public partial class MainViewModel
                 foreach (var t in current)
                 {
                     ContainerTracks.Add(new ContainerTrackDisplay(t));
+                }
+
+                // "New track…" shortcut: opens the Track Picker in its New action.
+                if (_containerDocument != null)
+                {
+                    ContainerTracks.Add(ContainerTrackDisplay.NewTrackEntry(NewTrackEntryLabel));
                 }
             }
 
@@ -258,6 +390,10 @@ public partial class MainViewModel
             return false;
         }
 
+        // The active view's edits are now synced into the buffer and written to the copy; the
+        // original document keeps its pending edits, so re-baseline only the editor's clean hash
+        // (the document stays dirty) to avoid a redundant re-sync on the next track switch.
+        _changeSubtitleHash = GetFastHash();
         ShowStatus(string.Format(Se.Language.General.SavedChangesToX, destination));
         return true;
     }
@@ -276,6 +412,107 @@ public partial class MainViewModel
         finally
         {
             _switchingContainerTrack = false;
+        }
+    }
+
+    /// <summary>
+    /// File&gt;New Container (Option+Cmd+N): create a new MKV container. Choose a destination, then
+    /// open the Track Picker (OK disabled until at least one track) to define the initial track(s).
+    /// Confirming writes a valid container; cancelling — or adding no track — leaves no file behind
+    /// (a zero-track MKV is invalid). Distinct from File&gt;New, which creates a standalone document.
+    /// </summary>
+    [RelayCommand]
+    private async Task CommandFileNewContainer()
+    {
+        if (Window == null)
+        {
+            return;
+        }
+
+        var doContinue = await HasChangesContinue();
+        if (!doContinue)
+        {
+            return;
+        }
+
+        var path = await _fileHelper.PickSaveFile(Window, new[] { ("Matroska", ".mkv") }, "New", "New container");
+        if (string.IsNullOrEmpty(path))
+        {
+            return;
+        }
+
+        if (!path.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase))
+        {
+            path += ".mkv";
+        }
+
+        // Reset to a clean slate, then create the (not-yet-written) container document.
+        AddToRecentFiles(true);
+        ResetSubtitle();
+        DisposeContainerDocument();
+        VideoCloseFile();
+
+        _containerDocument = MkvContainerDocument.CreateNew(path, _ffmpegPathProvider, TrackCodecRegistry.Default);
+
+        // Build the first track(s) via the picker; OK stays disabled until at least one exists.
+        var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
+            vm => vm.Initialize(null, new List<MatroskaTrackInfo>(), path, _containerDocument, openInNewAction: true));
+
+        var hasTrack = _containerDocument.SubtitleTracks.Count(t => !t.IsDeleted) > 0;
+        if (!result.OkPressed || !hasTrack)
+        {
+            // Aborted or empty: discard and leave nothing behind.
+            DisposeContainerDocument();
+            TryDeleteFile(path);
+            return;
+        }
+
+        bool saved;
+        try
+        {
+            saved = await _containerDocument.SaveAsync();
+        }
+        catch (Exception ex)
+        {
+            Se.LogError(ex);
+            saved = false;
+        }
+
+        if (!saved)
+        {
+            await MessageBox.Show(Window!, Se.Language.General.Error,
+                string.Format(Se.Language.General.CouldNotSaveFileXErrorY, path, "ffmpeg mux failed"),
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            DisposeContainerDocument();
+            TryDeleteFile(path);
+            return;
+        }
+
+        // Load the first track as the active editor view.
+        var firstTrack = _containerDocument.SubtitleTracks.FirstOrDefault(t => !t.IsDeleted);
+        if (firstTrack != null)
+        {
+            _subtitleFileName = Path.GetFileNameWithoutExtension(path);
+            LoadContainerTrack(firstTrack, closeVideo: false);
+            SelectAndScrollToRow(0);
+        }
+
+        AddToRecentFiles(false);
+        ShowStatus(string.Format(Se.Language.General.SavedChangesToX, path));
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            // best effort — Cancel must leave nothing behind
         }
     }
 }

@@ -44,6 +44,11 @@ public sealed class MkvContainerDocument : IContainerDocument
     private string _filePath;
     private bool _disposed;
 
+    // True until the first successful Save: the container file does not exist yet (File>New
+    // Container). In this state Save muxes only the added tracks into a brand-new .mkv (no
+    // source input / -map 0). Cleared once the file is written.
+    private bool _isNew;
+
     // All subtitle tracks as enumerated from the container.
     private readonly List<ContainerTrackInfo> _subtitleTracks = new();
 
@@ -86,6 +91,15 @@ public sealed class MkvContainerDocument : IContainerDocument
         string filePath,
         IFfmpegPathProvider? ffmpegProvider = null,
         TrackCodecRegistry? codecRegistry = null)
+        : this(filePath, ffmpegProvider, codecRegistry, isNew: false)
+    {
+    }
+
+    private MkvContainerDocument(
+        string filePath,
+        IFfmpegPathProvider? ffmpegProvider,
+        TrackCodecRegistry? codecRegistry,
+        bool isNew)
     {
         if (string.IsNullOrWhiteSpace(filePath))
             throw new ArgumentException("filePath must not be empty.", nameof(filePath));
@@ -93,9 +107,26 @@ public sealed class MkvContainerDocument : IContainerDocument
         _filePath = Path.GetFullPath(filePath);
         _ffmpegProvider = ffmpegProvider ?? new PathFfmpegProvider();
         _codecRegistry = codecRegistry ?? TrackCodecRegistry.Default;
+        _isNew = isNew;
 
-        Load();
+        if (!isNew)
+        {
+            Load();
+        }
     }
+
+    /// <summary>
+    /// Creates a brand-new (not-yet-written) MKV container document at <paramref name="filePath"/>.
+    /// The file is not touched until the first <see cref="SaveAsync"/>, which muxes the staged
+    /// added tracks into a new container. Until then the document holds zero tracks, so callers
+    /// (e.g. File&gt;New Container) must stage at least one track before saving; abandoning it
+    /// writes nothing.
+    /// </summary>
+    public static MkvContainerDocument CreateNew(
+        string filePath,
+        IFfmpegPathProvider? ffmpegProvider = null,
+        TrackCodecRegistry? codecRegistry = null)
+        => new MkvContainerDocument(filePath, ffmpegProvider, codecRegistry, isNew: true);
 
     // ── IContainerDocument: Identity ─────────────────────────────────────────
 
@@ -224,6 +255,25 @@ public sealed class MkvContainerDocument : IContainerDocument
     }
 
     /// <inheritdoc/>
+    public void RemoveStagedTrack(ContainerTrackInfo track)
+    {
+        if (track == null) throw new ArgumentNullException(nameof(track));
+        EnsureNotDisposed();
+
+        _staged.RemoveAll(op => op.Track.TrackNumber == track.TrackNumber);
+        _buffers.Remove(track.TrackNumber);
+
+        if (track.IsAdded)
+        {
+            _subtitleTracks.RemoveAll(t => t.TrackNumber == track.TrackNumber);
+        }
+
+        track.IsAdded = false;
+        track.IsDirty = false;
+        track.IsDeleted = false;
+    }
+
+    /// <inheritdoc/>
     public IReadOnlyList<StagedTrackOperation> StagedOperations => _staged;
 
     // ── IContainerDocument: Persistence ──────────────────────────────────────
@@ -264,6 +314,7 @@ public sealed class MkvContainerDocument : IContainerDocument
 
         // Clear dirty flags and staged ops after a successful save.
         CommitStagedOps();
+        _isNew = false; // the file now exists; subsequent saves remux against it
         DocumentSaved?.Invoke(this, new DocumentSavedEventArgs(_filePath));
         return true;
     }
@@ -476,7 +527,13 @@ public sealed class MkvContainerDocument : IContainerDocument
         // Maps subtitleStreamIndex → inputSlot (>= 1).
         var replacedStreamToInput = new Dictionary<int, int>();
 
-        var args = new List<string> { "-y", "-i", sourcePath };
+        var args = new List<string> { "-y" };
+        if (!_isNew)
+        {
+            // A new container has no source to map from; only the added tracks are muxed.
+            args.Add("-i");
+            args.Add(sourcePath);
+        }
 
         // Add an input for each replaced track (in subtitle-stream-index order to preserve ordering).
         var replacedOrdered = replaceOps
@@ -505,32 +562,37 @@ public sealed class MkvContainerDocument : IContainerDocument
             addedToInput[op.Track.TrackNumber] = inputSlot;
         }
 
-        // Build stream maps:
-        //   1. Start with -map 0 (all streams from source).
-        //   2. Exclude deleted subtitle streams: -map -0:s:N for each deleted N.
-        //   3. Exclude replaced subtitle streams: -map -0:s:N for each replaced N.
-        //   4. For each replaced stream, insert the replacement at its original position.
-        //   5. Append added tracks: -map <inputSlot> for each add.
-
-        args.Add("-map"); args.Add("0");
-
-        // Exclusions (deleted + replaced from source).
-        foreach (var idx in deletedStreamIndices)
+        // Build stream maps so the ORIGINAL subtitle stream order is preserved:
+        //   1. -map 0 -map -0:s  → take every source stream EXCEPT subtitles.
+        //   2. Re-add the source subtitle streams one-by-one in their original index order:
+        //        kept     → -map 0:s:N (copy from source, stays at its position),
+        //        replaced → -map <inputSlot> (the temp file, inserted at the same position),
+        //        deleted  → skipped.
+        //   3. Append added tracks last: -map <inputSlot>.
+        // This keeps a single-track edit from cosmetically reordering the other tracks.
+        if (!_isNew)
         {
-            args.Add("-map"); args.Add($"-0:s:{idx}");
-        }
-        foreach (var kvp in replacedStreamToInput)
-        {
-            args.Add("-map"); args.Add($"-0:s:{kvp.Key}");
-        }
+            args.Add("-map"); args.Add("0");
+            args.Add("-map"); args.Add("-0:s");
 
-        // Re-insert replacements and additions — stream-copy everything.
-        // To preserve original stream order, we'd need to reorder, but ffmpeg
-        // maps are append-only. We insert them in original subtitle-stream-index
-        // order to match the source as closely as possible.
-        foreach (var kvp in replacedStreamToInput.OrderBy(k => k.Key))
-        {
-            args.Add("-map"); args.Add($"{kvp.Value}");
+            foreach (var t in _subtitleTracks
+                         .Where(t => !t.IsAdded)
+                         .OrderBy(t => t.SubtitleStreamIndex))
+            {
+                if (t.IsDeleted)
+                {
+                    continue;
+                }
+
+                if (replacedStreamToInput.TryGetValue(t.SubtitleStreamIndex, out var slot))
+                {
+                    args.Add("-map"); args.Add($"{slot}");
+                }
+                else
+                {
+                    args.Add("-map"); args.Add($"0:s:{t.SubtitleStreamIndex}");
+                }
+            }
         }
 
         foreach (var kvp in addedToInput)
@@ -583,23 +645,16 @@ public sealed class MkvContainerDocument : IContainerDocument
         List<StagedTrackOperation.EditMetadata> metaOps,
         List<string> metadataArgs)
     {
-        // Build the output subtitle stream list:
-        // [original (not deleted, not replaced)] + [replaced in source order] + [added]
-        var originalKept = _subtitleTracks
-            .Where(t => !t.IsDeleted && !replacedStreamToInput.ContainsKey(t.SubtitleStreamIndex))
-            .OrderBy(t => t.SubtitleStreamIndex)
-            .ToList();
-
-        var replacedSorted = _subtitleTracks
-            .Where(t => replacedStreamToInput.ContainsKey(t.SubtitleStreamIndex))
+        // Output subtitle order matches the map order built above: every surviving source
+        // subtitle in its original index order (kept or replaced in place), then appended adds.
+        var sourceOutput = _subtitleTracks
+            .Where(t => !t.IsDeleted && !t.IsAdded)
             .OrderBy(t => t.SubtitleStreamIndex)
             .ToList();
 
         var addedTracks = addOps.Select(op => op.Track).ToList();
 
-        // Output order: kept → replaced → added
-        var outputOrder = originalKept
-            .Concat(replacedSorted)
+        var outputOrder = sourceOutput
             .Concat(addedTracks)
             .ToList();
 
