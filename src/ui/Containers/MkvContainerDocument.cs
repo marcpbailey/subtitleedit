@@ -755,16 +755,15 @@ public sealed class MkvContainerDocument : IContainerDocument
             }
         }
 
-        // Default disposition: when any subtitle track is marked default, write exactly that one
-        // as the default and clear the flag on the others so the choice round-trips. (This also
-        // clears other disposition flags such as "forced" on the affected subtitle streams.)
-        if (outputOrder.Any(t => t.IsDefault))
+        // Default disposition: written for EVERY subtitle stream using ffmpeg's additive form
+        // (+default / -default). When NO track is marked default, all are explicitly cleared — which
+        // stops the muxer from auto-marking the first subtitle stream as default — and the additive
+        // form preserves other dispositions already on the stream (e.g. "forced") rather than wiping
+        // them. Exactly one default (or zero) round-trips. (Requires ffmpeg >= 5.1 for the +/- form.)
+        for (int outIdx = 0; outIdx < outputOrder.Count; outIdx++)
         {
-            for (int outIdx = 0; outIdx < outputOrder.Count; outIdx++)
-            {
-                metadataArgs.Add($"-disposition:s:{outIdx}");
-                metadataArgs.Add(outputOrder[outIdx].IsDefault ? "default" : "0");
-            }
+            metadataArgs.Add($"-disposition:s:{outIdx}");
+            metadataArgs.Add(outputOrder[outIdx].IsDefault ? "+default" : "-default");
         }
     }
 
