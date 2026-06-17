@@ -6,12 +6,14 @@
 // the document's working buffers and are flushed by a single atomic Save.
 
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Nikse.SubtitleEdit.Containers;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.ContainerFormats.Matroska;
@@ -351,6 +353,107 @@ public partial class MainViewModel
         finally
         {
             _switchingContainerTrack = false;
+        }
+    }
+
+    /// <summary>
+    /// File&gt;New Container (Option+Cmd+N): create a new MKV container. Choose a destination, then
+    /// open the Track Picker (OK disabled until at least one track) to define the initial track(s).
+    /// Confirming writes a valid container; cancelling — or adding no track — leaves no file behind
+    /// (a zero-track MKV is invalid). Distinct from File&gt;New, which creates a standalone document.
+    /// </summary>
+    [RelayCommand]
+    private async Task CommandFileNewContainer()
+    {
+        if (Window == null)
+        {
+            return;
+        }
+
+        var doContinue = await HasChangesContinue();
+        if (!doContinue)
+        {
+            return;
+        }
+
+        var path = await _fileHelper.PickSaveFile(Window, new[] { ("Matroska", ".mkv") }, "New", "New container");
+        if (string.IsNullOrEmpty(path))
+        {
+            return;
+        }
+
+        if (!path.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase))
+        {
+            path += ".mkv";
+        }
+
+        // Reset to a clean slate, then create the (not-yet-written) container document.
+        AddToRecentFiles(true);
+        ResetSubtitle();
+        DisposeContainerDocument();
+        VideoCloseFile();
+
+        _containerDocument = MkvContainerDocument.CreateNew(path, _ffmpegPathProvider, TrackCodecRegistry.Default);
+
+        // Build the first track(s) via the picker; OK stays disabled until at least one exists.
+        var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
+            vm => vm.Initialize(null, new List<MatroskaTrackInfo>(), path, _containerDocument, openInNewAction: true));
+
+        var hasTrack = _containerDocument.SubtitleTracks.Count(t => !t.IsDeleted) > 0;
+        if (!result.OkPressed || !hasTrack)
+        {
+            // Aborted or empty: discard and leave nothing behind.
+            DisposeContainerDocument();
+            TryDeleteFile(path);
+            return;
+        }
+
+        bool saved;
+        try
+        {
+            saved = await _containerDocument.SaveAsync();
+        }
+        catch (Exception ex)
+        {
+            Se.LogError(ex);
+            saved = false;
+        }
+
+        if (!saved)
+        {
+            await MessageBox.Show(Window!, Se.Language.General.Error,
+                string.Format(Se.Language.General.CouldNotSaveFileXErrorY, path, "ffmpeg mux failed"),
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            DisposeContainerDocument();
+            TryDeleteFile(path);
+            return;
+        }
+
+        // Load the first track as the active editor view.
+        var firstTrack = _containerDocument.SubtitleTracks.FirstOrDefault(t => !t.IsDeleted);
+        if (firstTrack != null)
+        {
+            _subtitleFileName = Path.GetFileNameWithoutExtension(path);
+            LoadContainerTrack(firstTrack, closeVideo: false);
+            SelectAndScrollToRow(0);
+        }
+
+        AddToRecentFiles(false);
+        ShowStatus(string.Format(Se.Language.General.SavedChangesToX, path));
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            // best effort — Cancel must leave nothing behind
         }
     }
 }

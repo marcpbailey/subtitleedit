@@ -69,6 +69,21 @@ public static class InitToolbar
             isLastSeparator = false;
         }
 
+        if (appearance.ToolbarShowFileNew)
+        {
+            // FCCD: New Container (MKV). Reuses the New icon; the tooltip disambiguates it from
+            // File>New (standalone). Shortcut Option+Cmd+N is wired on the native menu item.
+            stackPanelLeft.Children.Add(new Button
+            {
+                Content = MakeImage("New"),
+                Command = vm.CommandFileNewContainerCommand,
+                Background = Brushes.Transparent,
+                [AutomationProperties.NameProperty] = "New container",
+                [ToolTip.TipProperty] = UiUtil.MakeToolTip("New container", shortcuts, nameof(vm.CommandFileNewContainerCommand)),
+            });
+            isLastSeparator = false;
+        }
+
         if (appearance.ToolbarShowFileOpen)
         {
             stackPanelLeft.Children.Add(new Button

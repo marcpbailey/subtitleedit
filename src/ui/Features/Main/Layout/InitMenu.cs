@@ -80,6 +80,12 @@ public static class InitMenu
                     Header = l.NewWindow,
                     Command = vm.CommandFileNewWindowCommand,
                 },
+                new MenuItem
+                {
+                    Header = "New container...",
+                    Command = vm.CommandFileNewContainerCommand,
+                    InputGesture = new KeyGesture(Key.N, KeyModifiers.Meta | KeyModifiers.Alt),
+                },
                 new Separator(),
                 new MenuItem
                 {
