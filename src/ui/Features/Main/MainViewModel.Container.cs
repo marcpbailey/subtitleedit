@@ -509,15 +509,11 @@ public partial class MainViewModel
             }
         }
 
-        // Reset to a clean slate, then create the (not-yet-written) container document. Keep the
-        // video open when it is the container's base.
+        // Reset to a clean slate (clearing any previously-open video) before creating the document.
         AddToRecentFiles(true);
         ResetSubtitle();
         DisposeContainerDocument();
-        if (sourceMedia == null || !string.Equals(sourceMedia, _videoFileName, StringComparison.OrdinalIgnoreCase))
-        {
-            VideoCloseFile();
-        }
+        VideoCloseFile();
 
         _containerDocument = MkvContainerDocument.CreateNew(path, sourceMedia, _ffmpegPathProvider, TrackCodecRegistry.Default);
 
@@ -561,6 +557,20 @@ public partial class MainViewModel
             _subtitleFileName = Path.GetFileNameWithoutExtension(path);
             LoadContainerTrack(firstTrack, closeVideo: false);
             SelectAndScrollToRow(0);
+        }
+
+        // Render the container's base video so the new document shows it (it was used as the mux
+        // source). Best-effort; a failure to open the player must not fail the New Container.
+        if (!string.IsNullOrEmpty(sourceMedia))
+        {
+            try
+            {
+                await VideoOpenFile(sourceMedia);
+            }
+            catch (Exception ex)
+            {
+                Se.LogError(ex);
+            }
         }
 
         AddToRecentFiles(false);

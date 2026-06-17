@@ -57,6 +57,9 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     private IContainerDocument? _containerDocument;
     private bool _openInNewAction;
 
+    // Existing tracks the user removed in this picker session; applied as StageDelete on OK.
+    private readonly List<ContainerTrackInfo> _pendingDeletes = new();
+
     /// <summary>When true, the window auto-invokes the New action once loaded.</summary>
     public bool ShouldOpenInNewAction => _openInNewAction;
 
@@ -112,6 +115,13 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         WindowTitle = string.Format(Se.Language.File.PickMatroskaTrackX, fileName);
         foreach (var track in _matroskaTracks)
         {
+            var containerTrack = containerDocument?.SubtitleTracks
+                .FirstOrDefault(t => t.TrackNumber == track.TrackNumber);
+            if (containerTrack is { IsDeleted: true })
+            {
+                continue; // already staged for deletion in a prior picker session
+            }
+
             var display = new MatroskaTrackInfoDisplay
             {
                 TrackNumber = track.TrackNumber,
@@ -120,12 +130,19 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
                 Codec = track.CodecId,
                 Language = track.Language,
                 Name = track.Name,
-                IsDefaultTrack = track.IsDefault,
+                IsDefaultTrack = containerTrack?.IsDefault ?? track.IsDefault,
                 MatroskaTrackInfo = track,
-                ContainerTrack = containerDocument?.SubtitleTracks
-                    .FirstOrDefault(t => t.TrackNumber == track.TrackNumber),
+                ContainerTrack = containerTrack,
             };
+            display.PropertyChanged += Row_PropertyChanged;
             Tracks.Add(display);
+        }
+
+        // A container declares a single default; if the file marked several, keep the first.
+        var firstDefault = Tracks.FirstOrDefault(t => t.IsDefaultTrack);
+        foreach (var t in Tracks)
+        {
+            t.IsDefaultTrack = ReferenceEquals(t, firstDefault);
         }
 
         UpdateOkEnabled();
@@ -341,7 +358,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             return;
         }
 
-        ApplyInlineTrackEdits();
+        ApplyPickerChanges();
         SelectedMatroskaTrack = SelectedTrack?.MatroskaTrackInfo;
         OkPressed = true;
         Close();
@@ -350,12 +367,13 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     [RelayCommand]
     private void Cancel()
     {
+        // Nothing is staged on the document until OK, so cancelling discards every change.
         Close();
     }
 
     // ── FCCD track CRUD (container mode only) ────────────────────────────────────
-    // Name and Language are edited inline in the grid; New/Import add a row and focus its Name
-    // cell. Inline edits are applied to the document on OK (ApplyInlineTrackEdits).
+    // Name/Language/Default are edited inline in the grid. Add/Delete/edit are accumulated on the
+    // rows and applied to the document only on OK (ApplyPickerChanges) so Cancel discards cleanly.
 
     [RelayCommand]
     private void NewTrack()
@@ -365,17 +383,10 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             return;
         }
 
-        var subtitle = new Subtitle();
-        var format = new WebVTT();
         var track = CreateAddedTrack(string.Empty, string.Empty);
-        _containerDocument.StageAdd(track, subtitle, format);
-        // Seed the working buffer so the new track can be opened/edited before the next save.
-        _containerDocument.SyncTrackBuffer(track, subtitle, format);
-
-        var row = AddTrackRow(track);
+        var row = AddTrackRow(track, isSessionNew: true, pending: new Subtitle(), format: new WebVTT());
         row.FocusName = true;
-        UpdateOkEnabled();
-        SelectAndScrollToRow(Tracks.Count - 1);
+        SelectRow(row);
     }
 
     [RelayCommand]
@@ -400,15 +411,10 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         }
 
         // WebVTT is the only MKV track codec today; the source is serialized through it on save.
-        var format = new WebVTT();
         var track = CreateAddedTrack(string.Empty, Path.GetFileNameWithoutExtension(file));
-        _containerDocument.StageAdd(track, subtitle, format);
-        _containerDocument.SyncTrackBuffer(track, subtitle, format);
-
-        var row = AddTrackRow(track);
+        var row = AddTrackRow(track, isSessionNew: true, pending: subtitle, format: new WebVTT());
         row.FocusName = true;
-        UpdateOkEnabled();
-        SelectAndScrollToRow(Tracks.Count - 1);
+        SelectRow(row);
     }
 
     [RelayCommand]
@@ -419,22 +425,19 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
 
     private void DeleteTrackRow(MatroskaTrackInfoDisplay? row)
     {
-        if (_containerDocument == null || row?.ContainerTrack == null)
+        if (row == null)
         {
             return;
         }
 
-        var track = row.ContainerTrack;
-        if (track.IsAdded)
+        // Existing tracks are remembered for a StageDelete on OK; session-new rows just vanish.
+        if (!row.IsSessionNew && row.ContainerTrack != null)
         {
-            _containerDocument.RemoveStagedTrack(track);
-        }
-        else
-        {
-            _containerDocument.StageDelete(track);
+            _pendingDeletes.Add(row.ContainerTrack);
         }
 
         Tracks.Remove(row);
+        row.PropertyChanged -= Row_PropertyChanged;
         if (ReferenceEquals(SelectedTrack, row))
         {
             SelectedTrack = null;
@@ -444,10 +447,16 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         UpdateOkEnabled();
     }
 
-    // Push the inline-edited Name/Language values into the document before confirming. Added
-    // tracks carry their metadata directly (they are muxed from staged content); existing tracks
-    // whose metadata changed get a staged metadata edit (so Save remuxes them).
-    private void ApplyInlineTrackEdits()
+    private void SelectRow(MatroskaTrackInfoDisplay row)
+    {
+        SelectedTrack = row;
+        IsTrackSelected = true;
+        UpdateOkEnabled();
+        SelectAndScrollToRow(Tracks.IndexOf(row));
+    }
+
+    // Apply the accumulated picker changes to the document. Called only on OK.
+    private void ApplyPickerChanges()
     {
         if (_containerDocument == null)
         {
@@ -465,30 +474,43 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             var name = row.Name ?? string.Empty;
             var lang = row.Language ?? string.Empty;
 
-            if (track.IsAdded)
+            if (row.IsSessionNew)
             {
-                track.Title = name;
                 track.Language = lang;
-            }
-            else if (track.Title != name || track.Language != lang)
-            {
-                _containerDocument.StageEditMetadata(track, lang, name);
-            }
-
-            // Default flag: mark the track dirty when it changes so Save remuxes the disposition.
-            if (track.IsDefault != row.IsDefaultTrack)
-            {
+                track.Title = name;
                 track.IsDefault = row.IsDefaultTrack;
-                track.IsDirty = true;
+                var content = row.PendingSubtitle ?? new Subtitle();
+                var format = row.PendingFormat ?? new WebVTT();
+                _containerDocument.StageAdd(track, content, format);
+                _containerDocument.SyncTrackBuffer(track, content, format); // seed so it can be opened
             }
+            else
+            {
+                if (track.Title != name || track.Language != lang)
+                {
+                    _containerDocument.StageEditMetadata(track, lang, name);
+                }
+
+                if (track.IsDefault != row.IsDefaultTrack)
+                {
+                    track.IsDefault = row.IsDefaultTrack;
+                    track.IsDirty = true; // force a remux so the disposition is written
+                }
+            }
+        }
+
+        foreach (var track in _pendingDeletes)
+        {
+            _containerDocument.StageDelete(track);
         }
     }
 
     private ContainerTrackInfo CreateAddedTrack(string language, string title)
     {
-        var trackNumber = _containerDocument!.SubtitleTracks
-            .Select(t => t.TrackNumber).DefaultIfEmpty(0).Max() + 1;
-        var subtitleStreamIndex = _containerDocument.SubtitleTracks.Count(t => !t.IsDeleted);
+        var existingNumbers = _containerDocument!.SubtitleTracks.Select(t => t.TrackNumber)
+            .Concat(Tracks.Where(r => r.ContainerTrack != null).Select(r => r.ContainerTrack!.TrackNumber));
+        var trackNumber = existingNumbers.DefaultIfEmpty(0).Max() + 1;
+        var subtitleStreamIndex = Tracks.Count(r => !r.IsSessionNew) + Tracks.Count(r => r.IsSessionNew);
         // Match the container's existing WebVTT codec id (e.g. D_WEBVTT/SUBTITLES) so the picker
         // list is consistent; fall back to the canonical Matroska id for an empty container.
         var codecId = _containerDocument.SubtitleTracks
@@ -498,7 +520,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         return new ContainerTrackInfo(trackNumber, subtitleStreamIndex, language, title, codecId);
     }
 
-    private MatroskaTrackInfoDisplay AddTrackRow(ContainerTrackInfo track)
+    private MatroskaTrackInfoDisplay AddTrackRow(ContainerTrackInfo track, bool isSessionNew, Subtitle? pending, SubtitleFormat? format)
     {
         var row = new MatroskaTrackInfoDisplay
         {
@@ -508,6 +530,9 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             Name = track.Title,
             IsDefaultTrack = track.IsDefault,
             ContainerTrack = track,
+            IsSessionNew = isSessionNew,
+            PendingSubtitle = pending,
+            PendingFormat = format,
             MatroskaTrackInfo = new MatroskaTrackInfo
             {
                 TrackNumber = track.TrackNumber,
@@ -517,15 +542,35 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
                 IsSubtitle = true,
             },
         };
+        row.PropertyChanged += Row_PropertyChanged;
         Tracks.Add(row);
         return row;
     }
 
+    private void Row_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(MatroskaTrackInfoDisplay.Language)
+            or nameof(MatroskaTrackInfoDisplay.Name)
+            or nameof(MatroskaTrackInfoDisplay.IsDefaultTrack))
+        {
+            UpdateOkEnabled();
+        }
+    }
+
     private void UpdateOkEnabled()
     {
-        // In container mode confirm requires a SELECTED track (the editor needs a current track;
-        // confirming with none breaks the main view). Otherwise (legacy picker) OK stays enabled.
-        OkEnabled = !IsContainerMode || SelectedTrack != null;
+        if (!IsContainerMode)
+        {
+            OkEnabled = true;
+            return;
+        }
+
+        // Confirm needs: a single selected track that has a language, and exactly one default
+        // track across the container (a container must declare its default).
+        var sel = SelectedTrack;
+        var selValid = sel != null && !string.IsNullOrWhiteSpace(sel.Language);
+        var oneDefault = Tracks.Count(t => t.IsDefaultTrack) == 1;
+        OkEnabled = selValid && oneDefault;
     }
 
     internal void OnKeyDownHandler(object? sender, KeyEventArgs e)

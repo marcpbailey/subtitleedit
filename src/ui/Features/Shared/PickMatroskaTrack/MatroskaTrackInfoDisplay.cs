@@ -1,6 +1,8 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Nikse.SubtitleEdit.Containers;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.ContainerFormats.Matroska;
+using Nikse.SubtitleEdit.Core.SubtitleFormats;
 
 namespace Nikse.SubtitleEdit.Features.Shared.PickMatroskaTrack;
 
@@ -18,12 +20,18 @@ public partial class MatroskaTrackInfoDisplay : ObservableObject
 
     public MatroskaTrackInfo MatroskaTrackInfo { get; set; }
 
-    // FCCD: the container-document track this row maps to (an existing or staged-added track),
-    // or null for the legacy/no-container picker. Used to stage delete / edit-metadata.
+    // FCCD: the container-document track this row maps to (an existing track, or — for a row added
+    // in this picker session — a not-yet-staged ContainerTrackInfo). Null for the legacy picker.
     public ContainerTrackInfo? ContainerTrack { get; set; }
 
     // Transient: set on a freshly-added row so its Name cell focuses itself when realized.
     public bool FocusName { get; set; }
+
+    // Deferred staging: a row added in this session is not staged on the document until OK is
+    // pressed. PendingSubtitle/PendingFormat carry the content to StageAdd at that point.
+    public bool IsSessionNew { get; set; }
+    public Subtitle? PendingSubtitle { get; set; }
+    public SubtitleFormat? PendingFormat { get; set; }
 
     public MatroskaTrackInfoDisplay()
     {
