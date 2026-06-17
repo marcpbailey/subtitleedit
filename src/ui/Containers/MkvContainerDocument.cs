@@ -152,27 +152,20 @@ public sealed class MkvContainerDocument : IContainerDocument
         if (track == null) throw new ArgumentNullException(nameof(track));
         EnsureNotDisposed();
 
-        // Return the working buffer if the track has already been opened/synced.
+        // Return the working buffer if the track has already been opened/synced (this also
+        // serves staged-added tracks, whose content is seeded into the buffer on add).
         if (_buffers.TryGetValue(track.TrackNumber, out var existing))
         {
             TrackOpened?.Invoke(this, new TrackOpenedEventArgs(track, existing.Subtitle, existing.Format));
             return (existing.Subtitle, existing.Format);
         }
 
-        // Lazy parse: read raw bytes and decode with the registered codec.
+        // Lazy parse via SE's Matroska machinery, which reconstructs each cue WITH its timing
+        // from the container blocks. (The per-block text alone carries no timestamps, so decoding
+        // concatenated block text through the WebVTT codec would yield zero cues.) The track
+        // codec is used for serialization on save, not for this read.
         var subtitle = new Subtitle();
-        SubtitleFormat format;
-
-        var codec = _codecRegistry.Find(track.CodecId);
-        if (codec != null && _rawBytes.TryGetValue(track.TrackNumber, out var bytes))
-        {
-            format = codec.Parse(bytes, subtitle);
-        }
-        else
-        {
-            // Fallback: load directly from the container using SE's existing machinery.
-            format = LoadTrackViaMatroskaFile(track, subtitle);
-        }
+        var format = LoadTrackViaMatroskaFile(track, subtitle);
 
         var buf = new TrackBuffer { Subtitle = subtitle, Format = format, IsDirty = false };
         _buffers[track.TrackNumber] = buf;
@@ -458,7 +451,25 @@ public sealed class MkvContainerDocument : IContainerDocument
             return new WebVTT();
 
         var rawSubs = mkv.GetSubtitle(track.TrackNumber, null);
-        return Utilities.LoadMatroskaTextSubtitle(matroskaTrack, mkv, rawSubs, subtitle);
+        var format = Utilities.LoadMatroskaTextSubtitle(matroskaTrack, mkv, rawSubs, subtitle);
+
+        // libse's LoadMatroskaTextSubtitle defaults a WebVTT track to SubRip; pick the format
+        // from the CodecId so WebVTT round-trips as WebVTT, and trim the leading blank lines
+        // Matroska WebVTT cues carry (design req 13).
+        if (!string.IsNullOrEmpty(track.CodecId) &&
+            track.CodecId.Contains("WEBVTT", StringComparison.OrdinalIgnoreCase))
+        {
+            format = new WebVTT();
+            foreach (var p in subtitle.Paragraphs)
+            {
+                if (!string.IsNullOrEmpty(p.Text))
+                {
+                    p.Text = p.Text.TrimStart();
+                }
+            }
+        }
+
+        return format;
     }
 
     // ── Private: ffmpeg remux ─────────────────────────────────────────────────

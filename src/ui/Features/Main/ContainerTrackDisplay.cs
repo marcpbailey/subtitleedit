@@ -42,4 +42,6 @@ public sealed partial class ContainerTrackDisplay : ObservableObject
     }
 
     public static ContainerTrackDisplay NewTrackEntry(string label) => new(label);
+
+    public override string ToString() => Label;
 }
