@@ -22134,6 +22134,12 @@ public partial class MainViewModel :
         bool skipLoadVideo = false,
         List<BluRaySupParser.PcsData>? preParsedBluRaySubtitles = null)
     {
+        // FCCD: clear the active container track up front. The container route below re-sets it
+        // for codec-handled text tracks; image/OCR tracks (handled in the branches that follow)
+        // leave it null so a later Save takes the standalone path, never remuxing OCR text back
+        // over a subtitle stream.
+        _activeContainerTrack = null;
+
         if (matroskaSubtitleInfo.CodecId.Equals("S_HDMV/PGS", StringComparison.OrdinalIgnoreCase))
         {
             // Off the UI thread with progress, like the other track types - a PGS track in a
