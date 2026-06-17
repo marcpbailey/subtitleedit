@@ -54,6 +54,9 @@ public static class InitToolbar
         var isLastSeparator = true;
         var languageHints = Se.Language.Main.Toolbar;
         var shortcuts = ShortcutsMain.GetUsedShortcuts(vm);
+        // FCCD: doc-type-aware tooltips for the file buttons below bind to VM properties the VM keeps
+        // in sync with the open document type; seed them with this shortcut list.
+        vm.InitToolbarTooltips(shortcuts);
 
         if (appearance.ToolbarShowFileNew)
         {
@@ -64,7 +67,7 @@ public static class InitToolbar
                 Command = vm.CommandFileNewCommand,
                 Background = Brushes.Transparent,
                 [AutomationProperties.NameProperty] = languageHints.NewHint,
-                [ToolTip.TipProperty] = UiUtil.MakeToolTip(languageHints.NewHint, shortcuts, nameof(vm.CommandFileNewCommand)),
+                [!ToolTip.TipProperty] = new Binding(nameof(vm.TooltipFileNew)) { Source = vm },
             });
             isLastSeparator = false;
         }
@@ -79,7 +82,7 @@ public static class InitToolbar
                 Command = vm.CommandFileNewContainerCommand,
                 Background = Brushes.Transparent,
                 [AutomationProperties.NameProperty] = "New container",
-                [ToolTip.TipProperty] = UiUtil.MakeToolTip("New container", shortcuts, nameof(vm.CommandFileNewContainerCommand)),
+                [!ToolTip.TipProperty] = new Binding(nameof(vm.TooltipFileNewContainer)) { Source = vm },
             });
             isLastSeparator = false;
         }
@@ -92,7 +95,7 @@ public static class InitToolbar
                 Command = vm.CommandFileOpenCommand,
                 Background = Brushes.Transparent,
                 [AutomationProperties.NameProperty] = languageHints.OpenHint,
-                [ToolTip.TipProperty] = UiUtil.MakeToolTip(languageHints.OpenHint, shortcuts, nameof(vm.CommandFileOpenCommand)),
+                [!ToolTip.TipProperty] = new Binding(nameof(vm.TooltipFileOpen)) { Source = vm },
             });
             isLastSeparator = false;
         }
@@ -105,7 +108,7 @@ public static class InitToolbar
                 Command = vm.CommandVideoOpenCommand,
                 Background = Brushes.Transparent,
                 [AutomationProperties.NameProperty] = languageHints.OpenVideoHint,
-                [ToolTip.TipProperty] = UiUtil.MakeToolTip(languageHints.OpenVideoHint, shortcuts, nameof(vm.CommandVideoOpenCommand)),
+                [!ToolTip.TipProperty] = new Binding(nameof(vm.TooltipVideoOpen)) { Source = vm },
             });
             isLastSeparator = false;
         }
@@ -118,7 +121,7 @@ public static class InitToolbar
                 Command = vm.CommandFileSaveCommand,
                 Background = Brushes.Transparent,
                 [AutomationProperties.NameProperty] = languageHints.SaveHint,
-                [ToolTip.TipProperty] = UiUtil.MakeToolTip(languageHints.SaveHint, shortcuts, nameof(vm.CommandFileSaveCommand)),
+                [!ToolTip.TipProperty] = new Binding(nameof(vm.TooltipFileSave)) { Source = vm },
             });
             isLastSeparator = false;
         }
@@ -131,7 +134,7 @@ public static class InitToolbar
                 Command = vm.CommandFileSaveAsCommand,
                 Background = Brushes.Transparent,
                 [AutomationProperties.NameProperty] = languageHints.SaveAsHint,
-                [ToolTip.TipProperty] = UiUtil.MakeToolTip(languageHints.SaveAsHint, shortcuts, nameof(vm.CommandFileSaveAsCommand)),
+                [!ToolTip.TipProperty] = new Binding(nameof(vm.TooltipFileSaveAs)) { Source = vm },
             });
             isLastSeparator = false;
         }

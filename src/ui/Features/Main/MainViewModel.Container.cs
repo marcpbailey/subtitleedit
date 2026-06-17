@@ -20,6 +20,7 @@ using Nikse.SubtitleEdit.Core.ContainerFormats.Matroska;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Features.Shared;
 using Nikse.SubtitleEdit.Features.Shared.PickMatroskaTrack;
+using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
 
 namespace Nikse.SubtitleEdit.Features.Main;
@@ -42,9 +43,14 @@ public partial class MainViewModel
 
     // True while ANY Track Picker (toolbar New/Edit, multi-track open, or New Container) is modally
     // open. Opening another document then — e.g. a macOS app-icon / Finder activation, which fires
-    // regardless of in-app modality — must be refused: it would dispose the container the picker
-    // still holds, crashing on the picker's OK (ObjectDisposedException).
+    // regardless of in-app modality — must be deferred (defer-and-prompt) or refused: it would
+    // otherwise dispose the container the picker still holds, crashing on its OK.
     private bool _trackPickerOpen;
+
+    // The Track Picker view-model currently shown, so the host can dismiss it (CancelFromHost) when an
+    // OS open arrives mid-picker; and the file whose open was deferred until that picker closes.
+    private PickMatroskaTrackViewModel? _activePickerVm;
+    private string? _pendingActivationOpen;
 
     // The container subtitle tracks an editor codec can actually handle (text tracks today).
     // Image/OCR tracks (PGS/DVBSUB/VOBSUB/TextST) are preserved through muxing but never edited
@@ -67,6 +73,49 @@ public partial class MainViewModel
     partial void OnSelectedContainerTrackChanged(ContainerTrackDisplay? value)
     {
         OnContainerTrackSelected(value);
+    }
+
+    // FCCD: doc-type-aware toolbar tooltips. Bound by InitToolbar and recomputed when the open
+    // document switches between a video container and a subtitle (track) document.
+    [ObservableProperty] private string? _tooltipFileNew;
+    [ObservableProperty] private string? _tooltipFileNewContainer;
+    [ObservableProperty] private string? _tooltipFileOpen;
+    [ObservableProperty] private string? _tooltipVideoOpen;
+    [ObservableProperty] private string? _tooltipFileSave;
+    [ObservableProperty] private string? _tooltipFileSaveAs;
+
+    // The toolbar's resolved shortcut list, captured at build time for tooltip recomputation; and the
+    // doc-type the title/tooltips last reflected (null = not yet computed, forces the first refresh).
+    private List<ShortCut>? _toolbarShortcuts;
+    private bool? _lastDocWasContainer;
+
+    /// <summary>Captures the toolbar shortcut list and computes the initial (track-variant) tooltips.</summary>
+    internal void InitToolbarTooltips(List<ShortCut> shortcuts)
+    {
+        _toolbarShortcuts = shortcuts;
+        UpdateToolbarTooltips();
+    }
+
+    // True when a video container (not a standalone subtitle) is the active document.
+    private bool IsContainerDocumentActive => _containerDocument != null && _activeContainerTrack != null;
+
+    /// <summary>Recomputes the doc-type-aware toolbar tooltips for the current document type.</summary>
+    private void UpdateToolbarTooltips()
+    {
+        if (_toolbarShortcuts == null)
+        {
+            return;
+        }
+
+        var isContainer = IsContainerDocumentActive;
+        string Tip(string text, string commandName) => UiUtil.MakeToolTip(text, _toolbarShortcuts, commandName) ?? text;
+
+        TooltipFileNew = Tip(isContainer ? "New subtitle document" : "New subtitle file", nameof(CommandFileNewCommand));
+        TooltipFileNewContainer = Tip("New video container", nameof(CommandFileNewContainerCommand));
+        TooltipFileOpen = Tip("Open subtitle document or video container…", nameof(CommandFileOpenCommand));
+        TooltipVideoOpen = Tip(isContainer ? "Add video to this container…" : "Open a companion video…", nameof(CommandVideoOpenCommand));
+        TooltipFileSave = Tip(isContainer ? "Save video container" : "Save subtitle document", nameof(CommandFileSaveCommand));
+        TooltipFileSaveAs = Tip(isContainer ? "Save video container as…" : "Save subtitle document as…", nameof(CommandFileSaveAsCommand));
     }
 
     /// <summary>
@@ -103,6 +152,11 @@ public partial class MainViewModel
         _converted = true;
 
         EnsureContainerTrackSelector();
+
+        // Refresh the doc-type toolbar tooltips immediately (a container track is now active) instead
+        // of waiting up to 400 ms for the slow-timer backstop in UpdateTitleStatus.
+        _lastDocWasContainer = IsContainerDocumentActive;
+        UpdateToolbarTooltips();
 
         // Clean baseline so HasChanges()/dirty detection reflects edits made *after* this load.
         // _subtitleFileName is already final, so the hash is stable across the session.
@@ -186,7 +240,7 @@ public partial class MainViewModel
             var subtitleList = matroska.GetTracks(true);
             var activeTrackNumber = _activeContainerTrack?.TrackNumber;
             var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
-                vm => vm.Initialize(matroska, subtitleList, path, _containerDocument, openInNewAction, activeTrackNumber));
+                vm => { _activePickerVm = vm; vm.Initialize(matroska, subtitleList, path, _containerDocument, openInNewAction, activeTrackNumber); });
 
             // Defensive: the _trackPickerOpen guard now prevents a concurrent open from disposing the
             // document while this picker was modal, but a null check here costs nothing.
@@ -214,8 +268,39 @@ public partial class MainViewModel
         {
             matroska.Dispose();
             _openingTrackPicker = false;
-            _trackPickerOpen = false;
+            ClearTrackPickerOpen();
         }
+    }
+
+    /// <summary>
+    /// Clears the "track picker open" state when a picker closes, and runs any open that was deferred
+    /// while it was modal (the defer-and-prompt path for an OS activation arriving mid-picker).
+    /// </summary>
+    private void ClearTrackPickerOpen()
+    {
+        _trackPickerOpen = false;
+        _activePickerVm = null;
+
+        var pending = _pendingActivationOpen;
+        _pendingActivationOpen = null;
+        if (string.IsNullOrEmpty(pending))
+        {
+            return;
+        }
+
+        // The picker has fully closed; now run the deferred open (has-changes gate + load) on a fresh
+        // UI tick, so it no longer sees _trackPickerOpen.
+        Dispatcher.UIThread.Post(async void () =>
+        {
+            try
+            {
+                await OpenFileFromActivation(pending);
+            }
+            catch (Exception ex)
+            {
+                Se.LogError(ex);
+            }
+        });
     }
 
     /// <summary>
@@ -608,10 +693,10 @@ public partial class MainViewModel
 
         if (Se.Settings.Containers.SkipTrackPicker)
         {
-            // Skip the picker: seed a single default WebVTT track (language "eng", name "Track 1"),
-            // mirroring the picker's New action for an empty container. The track starts empty; the
-            // file is still written on the first Save, like any new document.
-            var newTrack = new ContainerTrackInfo(1, 0, "eng", "Track 1", "S_TEXT/WEBVTT") { IsDefault = true };
+            // Skip the picker: seed a single WebVTT track (language "eng", name "Track 1"), mirroring
+            // the picker's New action for an empty container. Default is optional, so the track is NOT
+            // marked default. The track starts empty; the file is written on the first Save.
+            var newTrack = new ContainerTrackInfo(1, 0, "eng", "Track 1", "S_TEXT/WEBVTT");
             var emptyContent = new Subtitle();
             var webvtt = new WebVTT();
             _containerDocument.StageAdd(newTrack, emptyContent, webvtt);
@@ -625,12 +710,12 @@ public partial class MainViewModel
             try
             {
                 var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
-                    vm => vm.Initialize(null, new List<MatroskaTrackInfo>(), "Untitled", _containerDocument, openInNewAction: true));
+                    vm => { _activePickerVm = vm; vm.Initialize(null, new List<MatroskaTrackInfo>(), "Untitled", _containerDocument, openInNewAction: true); });
                 okPressed = result.OkPressed;
             }
             finally
             {
-                _trackPickerOpen = false;
+                ClearTrackPickerOpen();
             }
 
             var hasTrack = _containerDocument.SubtitleTracks.Count(t => !t.IsDeleted) > 0;

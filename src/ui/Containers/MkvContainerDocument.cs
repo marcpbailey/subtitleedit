@@ -375,6 +375,10 @@ public sealed class MkvContainerDocument : IContainerDocument
             throw;
         }
 
+        // Clear the in-memory dirty/staged state, same as SaveAsync — the bytes are now on disk.
+        // (Our Save As flow reopens the new file fresh, but the document object should still report
+        // a clean, consistent state to any caller that keeps using it.)
+        CommitStagedOps();
         DocumentSaved?.Invoke(this, new DocumentSavedEventArgs(destinationPath));
         return true;
     }
