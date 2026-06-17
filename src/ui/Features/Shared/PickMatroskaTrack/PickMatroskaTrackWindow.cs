@@ -138,6 +138,7 @@ public class PickMatroskaTrackWindow : Window
                     Text = row.TrackNumber.ToString(),
                     VerticalAlignment = VerticalAlignment.Center,
                     HorizontalAlignment = HorizontalAlignment.Right,
+                    TextAlignment = TextAlignment.Right,
                     Margin = new Thickness(4, 0),
                 };
                 if (row.IsDirtyTrack)
@@ -217,6 +218,7 @@ public class PickMatroskaTrackWindow : Window
                     BorderThickness = new Thickness(0),
                     Background = Brushes.Transparent,
                     MinHeight = 0,
+                    MinWidth = 0,
                     ItemsSource = vm.LanguageOptions,
                     ValueMemberBinding = new Binding(nameof(LanguageOption.Code)),
                     FilterMode = AutoCompleteFilterMode.StartsWith,
@@ -238,10 +240,13 @@ public class PickMatroskaTrackWindow : Window
                     {
                         new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(0)),
                         new Setter(TemplatedControl.BackgroundProperty, Brushes.Transparent),
-                        new Setter(TemplatedControl.PaddingProperty, new Thickness(4, 0)),
+                        new Setter(TemplatedControl.PaddingProperty, new Thickness(0)),
+                        new Setter(Layoutable.MinWidthProperty, 0d),
                         new Setter(Layoutable.MinHeightProperty, 0d),
                         new Setter(Layoutable.VerticalAlignmentProperty, VerticalAlignment.Stretch),
                         new Setter(TextBox.VerticalContentAlignmentProperty, VerticalAlignment.Center),
+                        new Setter(TextBox.HorizontalContentAlignmentProperty, HorizontalAlignment.Center),
+                        new Setter(TextBox.TextAlignmentProperty, TextAlignment.Center),
                     },
                 });
                 languageBox.GotFocus += (_, _) =>
@@ -266,7 +271,8 @@ public class PickMatroskaTrackWindow : Window
             CellTheme = UiUtil.TableViewCellTheme,
             HeaderTheme = UiUtil.TableViewColumnHeaderTheme,
             Binding = new Binding(nameof(MatroskaTrackInfoDisplay.Codec)),
-            Width = new GridLength(100),
+            Width = new GridLength(1, GridUnitType.Star),
+            MinWidth = 80,
         };
         var defaultColumn = new SeTableViewColumn
         {
@@ -289,7 +295,7 @@ public class PickMatroskaTrackWindow : Window
                 radio.Click += (_, _) => vm.ToggleDefaultTrack(row);
                 return radio;
             }),
-            Width = new GridLength(52),
+            Width = new GridLength(60),
         };
         var forcedColumn = new SeTableViewColumn
         {
@@ -297,7 +303,7 @@ public class PickMatroskaTrackWindow : Window
             CellTheme = UiUtil.TableViewCellTheme,
             HeaderTheme = UiUtil.TableViewColumnHeaderTheme,
             Binding = new Binding(nameof(MatroskaTrackInfoDisplay.IsForced)) { Mode = BindingMode.OneWay, Converter = booleanToCheckMarkConverter },
-            Width = new GridLength(52),
+            Width = new GridLength(58),
         };
         var deleteColumn = new SeTableViewColumn
         {
