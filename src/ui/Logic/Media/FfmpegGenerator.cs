@@ -518,7 +518,9 @@ public class FfmpegGenerator
         return Directory.GetFiles(outputFolder, "*.png").OrderBy(p => p).ToArray();
     }
 
-    private static string GetFfmpegLocation()
+    // internal so the FCCD container layer's default IFfmpegPathProvider resolves the SAME
+    // configured ffmpeg binary the rest of SubtitleEdit uses (one source of truth, no drift).
+    internal static string GetFfmpegLocation()
     {
         return FfmpegHelper.GetFfmpegLocation();
     }
