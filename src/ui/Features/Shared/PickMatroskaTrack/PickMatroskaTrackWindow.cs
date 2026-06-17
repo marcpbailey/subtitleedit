@@ -28,15 +28,12 @@ public class PickMatroskaTrackWindow : Window
         var tracksView = MakeTracksView(vm);
         var subtitleView = MakeSubtitleView(vm);
 
-        // FCCD track CRUD (visible only in container mode): New / Import add tracks, Delete /
-        // Edit-metadata act on the selected track. Export and the legacy select stay available.
+        // FCCD track CRUD (visible only in container mode): New / Import add tracks and Delete
+        // removes the selected track. Name and language metadata are edited in the table.
         var buttonNew = UiUtil.MakeButton(Se.Language.General.New + "…", vm.NewTrackCommand)
             .WithBindIsVisible(nameof(vm.IsContainerMode));
         var buttonImport = UiUtil.MakeButton(Se.Language.General.Import + "…", vm.ImportTrackCommand)
             .WithBindIsVisible(nameof(vm.IsContainerMode));
-        var buttonEdit = UiUtil.MakeButton(Se.Language.General.EditDotDotDot, vm.EditMetadataCommand)
-            .WithBindIsVisible(nameof(vm.IsContainerMode))
-            .WithBindEnabled(nameof(vm.IsTrackSelected));
         var buttonDelete = UiUtil.MakeButton(Se.Language.General.Delete, vm.DeleteTrackCommand)
             .WithBindIsVisible(nameof(vm.IsContainerMode))
             .WithBindEnabled(nameof(vm.IsTrackSelected));
@@ -44,7 +41,19 @@ public class PickMatroskaTrackWindow : Window
         var buttonOk = UiUtil.MakeButtonOk(vm.OkCommand)
             .WithBindEnabled(nameof(vm.OkEnabled));
         var buttonCancel = UiUtil.MakeButtonCancel(vm.CancelCommand);
-        var panelButtons = UiUtil.MakeButtonBar(buttonNew, buttonImport, buttonEdit, buttonDelete, buttonExport, buttonOk, buttonCancel);
+        var leftButtons = UiUtil.MakeControlBarLeft(buttonNew, buttonImport, buttonDelete, buttonExport);
+        var rightButtons = UiUtil.MakeButtonBar(buttonOk, buttonCancel);
+        var panelButtons = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) },
+            },
+        };
+        panelButtons.Add(leftButtons, 0, 0);
+        panelButtons.Add(rightButtons, 0, 2);
 
         var labelSubtitleCount = UiUtil.MakeLabel(new Binding(nameof(vm.SubtitleCountText)));
 
@@ -177,8 +186,16 @@ public class PickMatroskaTrackWindow : Window
                     MinimumPrefixLength = 0,
                     [!AutoCompleteBox.TextProperty] = new Binding(nameof(MatroskaTrackInfoDisplay.Language)) { Mode = BindingMode.TwoWay },
                 };
-                languageBox.GotFocus += (_, _) => isEditingCell = true;
-                languageBox.LostFocus += (_, _) => isEditingCell = false;
+                languageBox.GotFocus += (_, _) =>
+                {
+                    isEditingCell = true;
+                    languageBox.IsDropDownOpen = true;
+                };
+                languageBox.LostFocus += (_, _) =>
+                {
+                    languageBox.IsDropDownOpen = false;
+                    isEditingCell = false;
+                };
                 return languageBox;
             }),
             Width = new GridLength(120),
@@ -196,8 +213,23 @@ public class PickMatroskaTrackWindow : Window
             Header = Se.Language.General.Default,
             CellTheme = UiUtil.TableViewCellTheme,
             HeaderTheme = UiUtil.TableViewColumnHeaderTheme,
-            Binding = new Binding(nameof(MatroskaTrackInfoDisplay.IsDefault)) { Mode = BindingMode.OneWay, Converter = booleanToCheckMarkConverter },
-            Width = new GridLength(80),
+            CellTemplate = new FuncDataTemplate<MatroskaTrackInfoDisplay>((row, _) =>
+            {
+                if (row == null)
+                {
+                    return new TextBlock();
+                }
+
+                var radio = new RadioButton
+                {
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    [!RadioButton.IsCheckedProperty] = new Binding(nameof(MatroskaTrackInfoDisplay.IsDefaultTrack)) { Mode = BindingMode.OneWay },
+                };
+                radio.Click += (_, _) => vm.SetDefaultTrack(row);
+                return radio;
+            }),
+            Width = new GridLength(70),
         };
         var forcedColumn = new SeTableViewColumn
         {
@@ -207,6 +239,31 @@ public class PickMatroskaTrackWindow : Window
             Binding = new Binding(nameof(MatroskaTrackInfoDisplay.IsForced)) { Mode = BindingMode.OneWay, Converter = booleanToCheckMarkConverter },
             Width = new GridLength(80),
         };
+        var deleteColumn = new SeTableViewColumn
+        {
+            Header = string.Empty,
+            CellTheme = UiUtil.TableViewCellTheme,
+            HeaderTheme = UiUtil.TableViewColumnHeaderTheme,
+            CellTemplate = new FuncDataTemplate<MatroskaTrackInfoDisplay>((row, _) =>
+            {
+                if (row == null)
+                {
+                    return new TextBlock();
+                }
+
+                return new Button
+                {
+                    Content = "✕",
+                    Padding = new Thickness(4, 0),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Command = vm.DeleteRowCommand,
+                    CommandParameter = row,
+                    [!Visual.IsVisibleProperty] = new Binding(nameof(vm.IsContainerMode)) { Source = vm },
+                };
+            }),
+            Width = new GridLength(40),
+        };
 
         dataGridTracks.Columns.Add(numberColumn);
         dataGridTracks.Columns.Add(nameColumn);
@@ -214,6 +271,7 @@ public class PickMatroskaTrackWindow : Window
         dataGridTracks.Columns.Add(codecColumn);
         dataGridTracks.Columns.Add(defaultColumn);
         dataGridTracks.Columns.Add(forcedColumn);
+        dataGridTracks.Columns.Add(deleteColumn);
 
         dataGridTracks.Bind(TableView.SelectedItemProperty, new Binding(nameof(vm.SelectedTrack)));
         dataGridTracks.SelectionChanged += vm.TracksGridSelectionChanged;
