@@ -22599,6 +22599,32 @@ public partial class MainViewModel :
             return false;
         }
 
+        // FCCD: build the container document for this MKV. It owns track enumeration, the
+        // per-track working buffers, and the single-pass atomic save used by the wiring below.
+        // (The editor still loads the chosen track through the existing path for now.) Defensive:
+        // a container-layer failure must never break the proven standalone open path.
+        try
+        {
+            _containerDocument = ContainerFormatRegistry.Default.Open(fileName, _ffmpegPathProvider, TrackCodecRegistry.Default);
+        }
+        catch (Exception ex)
+        {
+            Se.LogError(ex);
+            _containerDocument = null;
+        }
+
+        // FCCD: honour the "skip track picker" preference. When on and the container's subtitle
+        // tracks resolve to exactly one default track, open that track directly instead of showing
+        // the Track Picker. Zero or multiple defaults stay ambiguous, so the picker still opens.
+        if (subtitleList.Count > 1 && Se.Settings.Containers.SkipTrackPicker)
+        {
+            var defaultTracks = subtitleList.Where(t => t.IsDefault).ToList();
+            if (defaultTracks.Count == 1)
+            {
+                await OpenMatroskaTrackDirect(defaultTracks[0], matroska, fileName);
+                return;
+            }
+        }
         if (subtitleList.Count > 1)
         {
             // Set before the picker is posted and cleared when its dialog closes: the picker
@@ -22714,6 +22740,36 @@ public partial class MainViewModel :
         // A track was found and handled (the track dialog / extract runs on the UI thread via the
         // Dispatcher posts above); tell the caller not to fall through to the video-open prompt.
         return true;
+    }
+
+    /// <summary>
+    /// FCCD: opens a chosen Matroska subtitle track directly (no Track Picker) and applies the
+    /// same post-load steps the picker's OK path uses. Used by the "skip track picker" preference.
+    /// Disposes the <see cref="MatroskaFile"/> when finished.
+    /// </summary>
+    private async Task OpenMatroskaTrackDirect(MatroskaTrackInfo track, MatroskaFile matroska, string fileName)
+    {
+        try
+        {
+            if (await LoadMatroskaSubtitle(track, matroska, fileName))
+            {
+                if (!IsImageSubtitleTrack(track))
+                {
+                    _subtitleFileName = Path.GetFileNameWithoutExtension(fileName);
+                    _converted = true;
+                    SelectAndScrollToRow(0);
+
+                    if (Se.Settings.Video.AutoOpen && fileName.EndsWith("mkv", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await VideoOpenFile(fileName);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            matroska.Dispose();
+        }
     }
 
     /// <param name="preParsedBluRaySubtitles">
@@ -23338,7 +23394,7 @@ public partial class MainViewModel :
                 promptText = string.Format(Se.Language.General.SaveChangesToX, _subtitleFileName);
             }
 
-            if (!await PromptSaveChanges(promptText, SaveCurrentSubtitle))
+            if (!await PromptSaveChanges(promptText, SaveCurrentSubtitle, DiscardCurrentContainerChanges))
             {
                 return false;
             }
@@ -23379,7 +23435,7 @@ public partial class MainViewModel :
     /// it succeeds; Cancel - or dismissing the dialog via the title bar, which returns
     /// <see cref="MessageBoxResult.None"/> - aborts. (#11985)
     /// </summary>
-    private async Task<bool> PromptSaveChanges(string promptText, Func<Task<bool>> save)
+    private async Task<bool> PromptSaveChanges(string promptText, Func<Task<bool>> save, Action? discard = null)
     {
         var dr = await MessageBox.Show(Window!, Se.Language.General.SaveChangesTitle, promptText,
             MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
@@ -23389,7 +23445,27 @@ public partial class MainViewModel :
             return await save();
         }
 
-        return dr == MessageBoxResult.No;
+        if (dr == MessageBoxResult.No)
+        {
+            discard?.Invoke();
+            return true;
+        }
+
+        return false;
+    }
+
+    private void DiscardCurrentContainerChanges()
+    {
+        if (_containerDocument == null)
+        {
+            return;
+        }
+
+        DisposeContainerDocument();
+        ResetSubtitle();
+        VideoCloseFile();
+        _openMatroskaFileName = null;
+        _openingFileName = null;
     }
 
     // Saves the current subtitle, prompting for a file name first when it is still untitled.
@@ -30572,6 +30648,11 @@ public partial class MainViewModel :
             _lastWindowTitle = text;
             Window.Title = text;
         }
+
+        // FCCD: piggyback the same slow-timer cadence to mark the *active* container track dirty
+        // live (the toolbar selector "*" and the Picker's blue number), so it no longer waits for a
+        // track switch or Save. No-op on the standalone subtitle path.
+        RefreshActiveContainerTrackDirty();
     }
 
     // Category name strings for CheckShortcuts - Enum.ToString() allocates on every call,

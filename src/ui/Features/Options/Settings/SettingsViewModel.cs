@@ -125,6 +125,7 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _lockTimeCodes;
     [ObservableProperty] private bool _rememberPositionAndSize;
     [ObservableProperty] private bool _openLastFileOnStart;
+    [ObservableProperty] private bool _skipTrackPickerWhenOpeningContainer;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsMsMode))]
     [NotifyPropertyChangedFor(nameof(MinGapLabel))]
@@ -807,6 +808,7 @@ public partial class SettingsViewModel : ObservableObject
         RememberPositionAndSize = general.RememberPositionAndSize;
         OpenLastFileOnStart = Se.Settings.File.OpenLastFileOnStart;
         AutoSave = general.AutoSave;
+        SkipTrackPickerWhenOpeningContainer = Se.Settings.Containers.SkipTrackPicker;
         AutoBackupOn = general.AutoBackupOn;
         AutoBackupIntervalMinutes = general.AutoBackupIntervalMinutes;
         AutoBackupDeleteAfterDays = general.AutoBackupDeleteAfterDays;
@@ -1760,6 +1762,7 @@ public partial class SettingsViewModel : ObservableObject
         general.RememberPositionAndSize = RememberPositionAndSize;
         Se.Settings.File.OpenLastFileOnStart = OpenLastFileOnStart;
         general.AutoSave = AutoSave;
+        Se.Settings.Containers.SkipTrackPicker = SkipTrackPickerWhenOpeningContainer;
         general.AutoBackupOn = AutoBackupOn;
         general.AutoBackupIntervalMinutes = AutoBackupIntervalMinutes ?? general.AutoBackupIntervalMinutes;
         general.AutoBackupDeleteAfterDays = AutoBackupDeleteAfterDays ?? general.AutoBackupDeleteAfterDays;
