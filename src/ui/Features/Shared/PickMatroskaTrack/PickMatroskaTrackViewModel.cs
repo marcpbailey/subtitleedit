@@ -85,6 +85,9 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     /// <summary>ISO 639-2 three-letter codes, suggestions for the inline Language cell (overridable).</summary>
     public List<string> LanguageCodes { get; }
 
+    /// <summary>Languages for the Track Picker's Language combo (display name + ISO 639-2 code).</summary>
+    public ObservableCollection<LanguageOption> LanguageOptions { get; }
+
     public PickMatroskaTrackViewModel(IFileHelper fileHelper, IWindowService windowService)
     {
         _fileHelper = fileHelper;
@@ -100,8 +103,37 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             .Distinct()
             .OrderBy(c => c, StringComparer.Ordinal)
             .ToList();
+        LanguageOptions = new ObservableCollection<LanguageOption>(
+            Iso639Dash2LanguageCode.List
+                .Where(l => !string.IsNullOrEmpty(l.ThreeLetterCode))
+                .GroupBy(l => l.ThreeLetterCode)
+                .Select(g => g.First())
+                .OrderBy(l => l.EnglishName, StringComparer.OrdinalIgnoreCase)
+                .Select(l => new LanguageOption(l.ThreeLetterCode, $"{l.EnglishName} ({l.ThreeLetterCode})")));
         _matroskaTracks = new List<MatroskaTrackInfo>();
         _fileName = string.Empty;
+    }
+
+    /// <summary>
+    /// Returns the LanguageOption matching <paramref name="code"/>, adding one for a code not in the
+    /// ISO list (e.g. a track tagged "zxx") so it stays selectable. Null for an empty code.
+    /// </summary>
+    private LanguageOption? GetLanguageOption(string? code)
+    {
+        if (string.IsNullOrEmpty(code))
+        {
+            return null;
+        }
+
+        var existing = LanguageOptions.FirstOrDefault(o => o.Code == code);
+        if (existing != null)
+        {
+            return existing;
+        }
+
+        var added = new LanguageOption(code, code);
+        LanguageOptions.Add(added);
+        return added;
     }
 
     public void Initialize(MatroskaFile? matroskaFile, List<MatroskaTrackInfo> matroskaTracks, string fileName,
@@ -136,6 +168,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
                     IsForced = fileTrack?.IsForced ?? false,
                     Codec = ct.CodecId,
                     Language = ct.Language,
+                    SelectedLanguage = GetLanguageOption(ct.Language),
                     Name = ct.Title,
                     IsDefaultTrack = ct.IsDefault,
                     ContainerTrack = ct,
@@ -164,6 +197,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
                     IsForced = track.IsForced,
                     Codec = track.CodecId,
                     Language = track.Language,
+                    SelectedLanguage = GetLanguageOption(track.Language),
                     Name = track.Name,
                     IsDefaultTrack = track.IsDefault,
                     MatroskaTrackInfo = track,
@@ -603,6 +637,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             TrackNumber = track.TrackNumber,
             Codec = track.CodecId,
             Language = track.Language,
+            SelectedLanguage = GetLanguageOption(track.Language),
             Name = track.Title,
             IsDefaultTrack = track.IsDefault,
             ContainerTrack = track,

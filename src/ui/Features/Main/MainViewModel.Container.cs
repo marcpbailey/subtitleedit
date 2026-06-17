@@ -163,19 +163,25 @@ public partial class MainViewModel
         }
 
         var path = _containerDocument.FilePath;
-        if (!File.Exists(path))
-        {
-            return; // a not-yet-written New Container is handled by its own flow
-        }
+        var hasFile = File.Exists(path);
 
         _openingTrackPicker = true;
-        var matroska = new MatroskaFile(path);
+        // A not-yet-written New Container has no file to preview from — open the picker against the
+        // in-memory document only (null MatroskaFile, no file tracks; the picker lists the document's
+        // tracks in container mode). A saved container is opened read-only for its track preview.
+        var matroska = hasFile ? new MatroskaFile(path) : null;
         try
         {
-            var subtitleList = matroska.GetTracks(true);
+            var subtitleList = hasFile ? matroska!.GetTracks(true) : new List<MatroskaTrackInfo>();
+            var fileName = hasFile ? path : "Untitled";
             var activeTrackNumber = _activeContainerTrack?.TrackNumber;
             var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
-                vm => vm.Initialize(matroska, subtitleList, path, _containerDocument, openInNewAction, activeTrackNumber));
+                vm => vm.Initialize(matroska, subtitleList, fileName, _containerDocument, openInNewAction, activeTrackNumber));
+
+            if (_containerDocument == null)
+            {
+                return;
+            }
 
             if (result.OkPressed && result.SelectedMatroskaTrack != null)
             {
@@ -194,7 +200,7 @@ public partial class MainViewModel
         }
         finally
         {
-            matroska.Dispose();
+            matroska?.Dispose();
             _openingTrackPicker = false;
         }
     }
