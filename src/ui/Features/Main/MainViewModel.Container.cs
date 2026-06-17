@@ -260,33 +260,21 @@ public partial class MainViewModel
         try
         {
             // Only editable (codec-handled text) tracks appear in the selector; image/OCR tracks
-            // are preserved through muxing but not switchable here.
+            // are preserved through muxing but not switchable here. Rebuild from scratch each time
+            // so the per-track dirty "*" (from ContainerTrackInfo.ToString) is always current.
             var current = EditableContainerTracks();
-            var existing = ContainerTracks.Where(d => d.Track != null).Select(d => d.Track!).ToList();
-            var sameSet = existing.Count == current.Count && existing.All(current.Contains);
-
-            if (sameSet)
+            ContainerTracks.Clear();
+            foreach (var t in current)
             {
-                foreach (var d in ContainerTracks)
-                {
-                    d.Refresh();
-                }
+                ContainerTracks.Add(new ContainerTrackDisplay(t));
             }
-            else
-            {
-                ContainerTracks.Clear();
-                foreach (var t in current)
-                {
-                    ContainerTracks.Add(new ContainerTrackDisplay(t));
-                }
 
-                // Shortcut entries: "New track…" (opens the Picker in New) and "Edit tracks…"
-                // (opens the Picker to delete / edit metadata).
-                if (_containerDocument != null)
-                {
-                    ContainerTracks.Add(ContainerTrackDisplay.NewTrackEntry(NewTrackEntryLabel));
-                    ContainerTracks.Add(ContainerTrackDisplay.EditTracksEntry(EditTracksEntryLabel));
-                }
+            // Shortcut entries: "New track…" (opens the Picker in New) and "Edit tracks…"
+            // (opens the Picker to delete / edit metadata).
+            if (_containerDocument != null)
+            {
+                ContainerTracks.Add(ContainerTrackDisplay.NewTrackEntry(NewTrackEntryLabel));
+                ContainerTracks.Add(ContainerTrackDisplay.EditTracksEntry(EditTracksEntryLabel));
             }
 
             var activeDisplay = ContainerTracks.FirstOrDefault(d => ReferenceEquals(d.Track, _activeContainerTrack));
@@ -401,6 +389,14 @@ public partial class MainViewModel
         if (!destination.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase))
         {
             destination += ".mkv";
+        }
+
+        // For a new/untitled container with no base media yet, mux in the currently-open video
+        // (e.g. one opened from the toolbar after declining a base at New Container time). No-op
+        // for an already-written container.
+        if (!string.IsNullOrEmpty(_videoFileName) && File.Exists(_videoFileName))
+        {
+            _containerDocument.SetSourceMedia(_videoFileName);
         }
 
         // Fold the active view's edits in so the new container includes them.
