@@ -33,6 +33,10 @@ public partial class MatroskaTrackInfoDisplay : ObservableObject
     public Subtitle? PendingSubtitle { get; set; }
     public SubtitleFormat? PendingFormat { get; set; }
 
+    /// <summary>True when this row represents an added or otherwise dirty track (status/debug aid).</summary>
+    public bool IsDirtyTrack =>
+        IsSessionNew || (ContainerTrack?.IsDirty ?? false) || (ContainerTrack?.IsAdded ?? false);
+
     public MatroskaTrackInfoDisplay()
     {
         Codec = string.Empty;
