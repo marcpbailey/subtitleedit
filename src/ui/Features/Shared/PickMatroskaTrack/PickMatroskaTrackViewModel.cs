@@ -687,6 +687,11 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     internal void TracksGridSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         IsTrackSelected = SelectedTrack != null;
+        foreach (var t in Tracks)
+        {
+            t.IsSelectedRow = ReferenceEquals(t, SelectedTrack);
+        }
+
         UpdateOkEnabled();
         _ = TrackChangedAsync();
     }

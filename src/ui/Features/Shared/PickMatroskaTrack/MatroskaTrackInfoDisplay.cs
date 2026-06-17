@@ -18,6 +18,10 @@ public partial class MatroskaTrackInfoDisplay : ObservableObject
     [ObservableProperty] private string _name;
     [ObservableProperty] private bool _isDefaultTrack;
 
+    // True only for the grid's currently-selected row. The Language combo is hit-testable only when
+    // selected, so the first click selects the row (like the Name cell) and a second click edits it.
+    [ObservableProperty] private bool _isSelectedRow;
+
     public MatroskaTrackInfo MatroskaTrackInfo { get; set; }
 
     // FCCD: the container-document track this row maps to (an existing track, or — for a row added
