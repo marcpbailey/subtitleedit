@@ -35,6 +35,19 @@ public partial class MainViewModel
     // Re-entrancy guard while the toolbar track-selector list / selection is set programmatically.
     private bool _switchingContainerTrack;
 
+    // Guard so the "New track…" shortcut cannot open two Track Pickers on the same document.
+    private bool _openingTrackPicker;
+
+    // The container subtitle tracks an editor codec can actually handle (text tracks today).
+    // Image/OCR tracks (PGS/DVBSUB/VOBSUB/TextST) are preserved through muxing but never edited
+    // through the document, so they are excluded from the selector and the active-view path.
+    private System.Collections.Generic.List<ContainerTrackInfo> EditableContainerTracks() =>
+        _containerDocument == null
+            ? new System.Collections.Generic.List<ContainerTrackInfo>()
+            : _containerDocument.SubtitleTracks
+                .Where(t => !t.IsDeleted && TrackCodecRegistry.Default.Find(t.CodecId) != null)
+                .ToList();
+
     // Toolbar track selector. Visible only for an open container document with more than one
     // subtitle track. Items are ContainerTrackDisplay wrappers (observable label = dirty "*").
     [ObservableProperty] private ObservableCollection<ContainerTrackDisplay> _containerTracks = new();
@@ -55,7 +68,9 @@ public partial class MainViewModel
     /// </summary>
     private void LoadContainerTrack(ContainerTrackInfo track, bool closeVideo)
     {
-        if (_containerDocument == null)
+        // Only codec-handled (text) tracks become the editor view; image/OCR tracks are never
+        // loaded through the document (they would parse to empty and a Save would corrupt them).
+        if (_containerDocument == null || TrackCodecRegistry.Default.Find(track.CodecId) == null)
         {
             return;
         }
@@ -98,8 +113,13 @@ public partial class MainViewModel
         if (display.IsNewTrackEntry)
         {
             // "New track…": restore the visible selection to the active track, then open the
-            // Track Picker pre-triggered into its New action.
+            // Track Picker pre-triggered into its New action. Guard against double-open.
             EnsureContainerTrackSelector();
+            if (_openingTrackPicker)
+            {
+                return;
+            }
+
             Dispatcher.UIThread.Post(async void () =>
             {
                 try
@@ -141,6 +161,7 @@ public partial class MainViewModel
             return; // a not-yet-written New Container is handled by its own flow
         }
 
+        _openingTrackPicker = true;
         var matroska = new MatroskaFile(path);
         try
         {
@@ -159,11 +180,39 @@ public partial class MainViewModel
                 }
             }
 
+            // If the active track was deleted in the picker, fall back to a valid one.
+            EnsureActiveContainerTrackLoaded();
             EnsureContainerTrackSelector();
         }
         finally
         {
             matroska.Dispose();
+            _openingTrackPicker = false;
+        }
+    }
+
+    /// <summary>
+    /// Ensures the active editor view points at a still-present editable track. If the active
+    /// track was deleted (e.g. via the Picker), loads the first remaining editable track so the
+    /// editor and selector never reference a removed track.
+    /// </summary>
+    private void EnsureActiveContainerTrackLoaded()
+    {
+        if (_containerDocument == null)
+        {
+            return;
+        }
+
+        var editable = EditableContainerTracks();
+        if (_activeContainerTrack != null && !_activeContainerTrack.IsDeleted && editable.Contains(_activeContainerTrack))
+        {
+            return;
+        }
+
+        var first = editable.FirstOrDefault();
+        if (first != null)
+        {
+            LoadContainerTrack(first, closeVideo: false);
         }
     }
 
@@ -176,6 +225,11 @@ public partial class MainViewModel
         if (_containerDocument == null || _activeContainerTrack == null || IsEmpty)
         {
             return;
+        }
+
+        if (_activeContainerTrack.IsDeleted)
+        {
+            return; // never write editor content back into a track staged for deletion
         }
 
         if (_changeSubtitleHash == GetFastHash())
@@ -198,8 +252,9 @@ public partial class MainViewModel
         _switchingContainerTrack = true;
         try
         {
-            var current = _containerDocument?.SubtitleTracks.Where(t => !t.IsDeleted).ToList()
-                          ?? new System.Collections.Generic.List<ContainerTrackInfo>();
+            // Only editable (codec-handled text) tracks appear in the selector; image/OCR tracks
+            // are preserved through muxing but not switchable here.
+            var current = EditableContainerTracks();
             var existing = ContainerTracks.Where(d => d.Track != null).Select(d => d.Track!).ToList();
             var sameSet = existing.Count == current.Count && existing.All(current.Contains);
 
@@ -335,6 +390,10 @@ public partial class MainViewModel
             return false;
         }
 
+        // The active view's edits are now synced into the buffer and written to the copy; the
+        // original document keeps its pending edits, so re-baseline only the editor's clean hash
+        // (the document stays dirty) to avoid a redundant re-sync on the next track switch.
+        _changeSubtitleHash = GetFastHash();
         ShowStatus(string.Format(Se.Language.General.SavedChangesToX, destination));
         return true;
     }

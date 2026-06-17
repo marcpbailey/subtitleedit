@@ -562,34 +562,36 @@ public sealed class MkvContainerDocument : IContainerDocument
             addedToInput[op.Track.TrackNumber] = inputSlot;
         }
 
-        // Build stream maps:
-        //   1. Start with -map 0 (all streams from source).
-        //   2. Exclude deleted subtitle streams: -map -0:s:N for each deleted N.
-        //   3. Exclude replaced subtitle streams: -map -0:s:N for each replaced N.
-        //   4. For each replaced stream, insert the replacement at its original position.
-        //   5. Append added tracks: -map <inputSlot> for each add.
-
+        // Build stream maps so the ORIGINAL subtitle stream order is preserved:
+        //   1. -map 0 -map -0:s  → take every source stream EXCEPT subtitles.
+        //   2. Re-add the source subtitle streams one-by-one in their original index order:
+        //        kept     → -map 0:s:N (copy from source, stays at its position),
+        //        replaced → -map <inputSlot> (the temp file, inserted at the same position),
+        //        deleted  → skipped.
+        //   3. Append added tracks last: -map <inputSlot>.
+        // This keeps a single-track edit from cosmetically reordering the other tracks.
         if (!_isNew)
         {
             args.Add("-map"); args.Add("0");
+            args.Add("-map"); args.Add("-0:s");
 
-            // Exclusions (deleted + replaced from source).
-            foreach (var idx in deletedStreamIndices)
+            foreach (var t in _subtitleTracks
+                         .Where(t => !t.IsAdded)
+                         .OrderBy(t => t.SubtitleStreamIndex))
             {
-                args.Add("-map"); args.Add($"-0:s:{idx}");
-            }
-            foreach (var kvp in replacedStreamToInput)
-            {
-                args.Add("-map"); args.Add($"-0:s:{kvp.Key}");
-            }
+                if (t.IsDeleted)
+                {
+                    continue;
+                }
 
-            // Re-insert replacements and additions — stream-copy everything.
-            // To preserve original stream order, we'd need to reorder, but ffmpeg
-            // maps are append-only. We insert them in original subtitle-stream-index
-            // order to match the source as closely as possible.
-            foreach (var kvp in replacedStreamToInput.OrderBy(k => k.Key))
-            {
-                args.Add("-map"); args.Add($"{kvp.Value}");
+                if (replacedStreamToInput.TryGetValue(t.SubtitleStreamIndex, out var slot))
+                {
+                    args.Add("-map"); args.Add($"{slot}");
+                }
+                else
+                {
+                    args.Add("-map"); args.Add($"0:s:{t.SubtitleStreamIndex}");
+                }
             }
         }
 
@@ -643,23 +645,16 @@ public sealed class MkvContainerDocument : IContainerDocument
         List<StagedTrackOperation.EditMetadata> metaOps,
         List<string> metadataArgs)
     {
-        // Build the output subtitle stream list:
-        // [original (not deleted, not replaced)] + [replaced in source order] + [added]
-        var originalKept = _subtitleTracks
-            .Where(t => !t.IsDeleted && !t.IsAdded && !replacedStreamToInput.ContainsKey(t.SubtitleStreamIndex))
-            .OrderBy(t => t.SubtitleStreamIndex)
-            .ToList();
-
-        var replacedSorted = _subtitleTracks
-            .Where(t => replacedStreamToInput.ContainsKey(t.SubtitleStreamIndex))
+        // Output subtitle order matches the map order built above: every surviving source
+        // subtitle in its original index order (kept or replaced in place), then appended adds.
+        var sourceOutput = _subtitleTracks
+            .Where(t => !t.IsDeleted && !t.IsAdded)
             .OrderBy(t => t.SubtitleStreamIndex)
             .ToList();
 
         var addedTracks = addOps.Select(op => op.Track).ToList();
 
-        // Output order: kept → replaced → added
-        var outputOrder = originalKept
-            .Concat(replacedSorted)
+        var outputOrder = sourceOutput
             .Concat(addedTracks)
             .ToList();
 
