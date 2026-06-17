@@ -23306,6 +23306,13 @@ public partial class MainViewModel :
             hasChanges = _changeSubtitleHashOriginal != GetFastHashOriginal();
         }
 
+        // FCCD: a container is also dirty when non-active tracks carry synced edits or staged
+        // add/delete/metadata ops (the active view's own edits are covered by the hash above).
+        if (!hasChanges && (_containerDocument?.IsDirty ?? false))
+        {
+            hasChanges = true;
+        }
+
         return hasChanges;
     }
 
@@ -23314,7 +23321,10 @@ public partial class MainViewModel :
     private async Task<bool> HasChangesContinue()
     {
         var currentSubtitleHash = GetFastHash();
-        if (_changeSubtitleHash != currentSubtitleHash && !IsEmpty)
+        // FCCD: also gate when an open container is dirty (edits synced to non-active tracks, or
+        // staged Picker add/delete/metadata ops) so a single document-level prompt covers them.
+        var containerDirty = _containerDocument?.IsDirty ?? false;
+        if (((_changeSubtitleHash != currentSubtitleHash && !IsEmpty) || containerDirty))
         {
             string promptText = string.Format(Se.Language.General.SaveChangesToX, Se.Language.General.Untitled);
             if (!string.IsNullOrEmpty(_subtitleFileName))
@@ -23410,6 +23420,14 @@ public partial class MainViewModel :
             }
 
             return false;
+        }
+
+        // FCCD: an open container saves through the document (atomic remux of all edited tracks)
+        // rather than the standalone single-file writer. Only when a subtitle track is the active
+        // view — image/OCR tracks have no _activeContainerTrack and fall through to standalone.
+        if (_containerDocument != null && _activeContainerTrack != null)
+        {
+            return await SaveContainerDocument();
         }
 
         if (string.IsNullOrEmpty(_subtitleFileName) || _converted)
@@ -23795,6 +23813,13 @@ public partial class MainViewModel :
 
     private async Task<bool> SaveSubtitleAs()
     {
+        // FCCD: Save As on an open container writes a whole new .mkv (all tracks + pending edits),
+        // not a single-track subtitle export. (Per-track export stays in the Track Picker.)
+        if (_containerDocument != null && _activeContainerTrack != null)
+        {
+            return await SaveContainerAs();
+        }
+
         var newFileName = "New";
         var behavior = Se.Settings.General.SaveAsBehavior;
 
