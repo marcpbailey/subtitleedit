@@ -90,7 +90,9 @@ public partial class MainViewModel
         _subtitle.Renumber();
         ReplaceSubtitles(_subtitle.Paragraphs.Select(p => new SubtitleLineViewModel(p, SelectedSubtitleFormat)));
         _activeContainerTrack = track;
-        _subtitleFileName = Path.GetFileNameWithoutExtension(_containerDocument.FilePath);
+        _subtitleFileName = string.IsNullOrEmpty(_containerDocument.FilePath)
+            ? "Untitled"
+            : Path.GetFileNameWithoutExtension(_containerDocument.FilePath);
         _converted = true;
 
         EnsureContainerTrackSelector();
@@ -315,6 +317,12 @@ public partial class MainViewModel
             return false;
         }
 
+        // An untitled (File>New Container) document has no path yet — the first Save chooses one.
+        if (string.IsNullOrEmpty(_containerDocument.FilePath))
+        {
+            return await SaveContainerAs();
+        }
+
         SyncActiveContainerTrackIfDirty();
 
         if (!_containerDocument.IsDirty)
@@ -376,7 +384,9 @@ public partial class MainViewModel
             return false;
         }
 
-        var suggested = Path.GetFileNameWithoutExtension(_containerDocument.FilePath);
+        var suggested = string.IsNullOrEmpty(_containerDocument.FilePath)
+            ? "Untitled"
+            : Path.GetFileNameWithoutExtension(_containerDocument.FilePath);
         var destination = await _fileHelper.PickSaveFile(
             Window!,
             new[] { ("Matroska", ".mkv") },
@@ -476,19 +486,12 @@ public partial class MainViewModel
             return;
         }
 
-        var path = await _fileHelper.PickSaveFile(Window, new[] { ("Matroska", ".mkv") }, "Untitled", "New container");
-        if (string.IsNullOrEmpty(path))
-        {
-            return;
-        }
+        // No up-front save dialog: a new container is an UNTITLED in-memory document, exactly like
+        // File>New. The destination is chosen on the first Save (Save As). (The old fork showed the
+        // dialog here only because it had to write immediately; FCCD defers the write.)
 
-        if (!path.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase))
-        {
-            path += ".mkv";
-        }
-
-        // A new container has NO association with the currently-open document. Always offer to add
-        // a base video (don't inherit the old one); a subtitle-only MKV is allowed if declined.
+        // A new container has NO association with the currently-open document. Offer to add a base
+        // video (don't inherit the old one); a subtitle-only MKV is allowed if declined.
         string? sourceMedia = null;
         var answer = await MessageBox.Show(Window, "New container",
             "Add a video file as the base for the new container?",
@@ -513,11 +516,12 @@ public partial class MainViewModel
         DisposeContainerDocument();
         VideoCloseFile();
 
-        _containerDocument = MkvContainerDocument.CreateNew(path, sourceMedia, _ffmpegPathProvider, TrackCodecRegistry.Default);
+        // Untitled (no path yet); the path is chosen on the first Save.
+        _containerDocument = MkvContainerDocument.CreateNew(null, sourceMedia, _ffmpegPathProvider, TrackCodecRegistry.Default);
 
         // Build the first track(s) via the picker; OK stays disabled until at least one exists.
         var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
-            vm => vm.Initialize(null, new List<MatroskaTrackInfo>(), path, _containerDocument, openInNewAction: true));
+            vm => vm.Initialize(null, new List<MatroskaTrackInfo>(), "Untitled", _containerDocument, openInNewAction: true));
 
         var hasTrack = _containerDocument.SubtitleTracks.Count(t => !t.IsDeleted) > 0;
         if (!result.OkPressed || !hasTrack)
@@ -534,7 +538,6 @@ public partial class MainViewModel
                          ?? _containerDocument.SubtitleTracks.FirstOrDefault(t => !t.IsDeleted);
         if (firstTrack != null)
         {
-            _subtitleFileName = Path.GetFileNameWithoutExtension(path);
             LoadContainerTrack(firstTrack, closeVideo: false);
             SelectAndScrollToRow(0);
         }
