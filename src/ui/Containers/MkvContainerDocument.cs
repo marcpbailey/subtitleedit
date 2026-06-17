@@ -101,15 +101,17 @@ public sealed class MkvContainerDocument : IContainerDocument
     }
 
     private MkvContainerDocument(
-        string filePath,
+        string? filePath,
         IFfmpegPathProvider? ffmpegProvider,
         TrackCodecRegistry? codecRegistry,
         bool isNew)
     {
-        if (string.IsNullOrWhiteSpace(filePath))
+        // An untitled new container (File>New Container) has no path yet — it is chosen on the
+        // first Save. An existing container must have a path.
+        if (string.IsNullOrWhiteSpace(filePath) && !isNew)
             throw new ArgumentException("filePath must not be empty.", nameof(filePath));
 
-        _filePath = Path.GetFullPath(filePath);
+        _filePath = string.IsNullOrWhiteSpace(filePath) ? string.Empty : Path.GetFullPath(filePath);
         _ffmpegProvider = ffmpegProvider ?? new PathFfmpegProvider();
         _codecRegistry = codecRegistry ?? TrackCodecRegistry.Default;
         _isNew = isNew;
@@ -129,7 +131,7 @@ public sealed class MkvContainerDocument : IContainerDocument
     /// writes nothing.
     /// </summary>
     public static MkvContainerDocument CreateNew(
-        string filePath,
+        string? filePath = null,
         string? sourceMediaPath = null,
         IFfmpegPathProvider? ffmpegProvider = null,
         TrackCodecRegistry? codecRegistry = null)
