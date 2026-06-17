@@ -2628,6 +2628,19 @@ public partial class MainViewModel :
         _ocrImageSourceHolder.FileName = null;
     }
 
+    // FCCD: closes and clears the open container document (if any), so a standalone File>New
+    // or opening another document leaves no stale container state. Fires DocumentClosed.
+    private void DisposeContainerDocument()
+    {
+        if (_containerDocument == null)
+        {
+            return;
+        }
+
+        _containerDocument.Dispose();
+        _containerDocument = null;
+        ClearContainerTrackSelector();
+    }
     private void ResetSubtitle(SubtitleFormat? format = null)
     {
         _videoOpenTokenSource?.Cancel();
@@ -22571,6 +22584,20 @@ public partial class MainViewModel :
         if (matroskaSubtitleInfo.CodecId.Equals("S_VOBSUB", StringComparison.OrdinalIgnoreCase))
         {
             return await LoadVobSubFromMatroska(matroskaSubtitleInfo, matroska, fileName, skipLoadVideo);
+        }
+
+        // FCCD: when a container document is open and a registered codec handles this text
+        // track, load it through the document so the editor view is backed by the per-track
+        // working buffer (and a later Cmd+S can remux it back atomically). Image tracks were
+        // handled above and never reach here; an unhandled codec falls through to the stock
+        // inline parse below so behaviour is preserved.
+        var containerTrack = _containerDocument?.SubtitleTracks
+            .FirstOrDefault(t => t.TrackNumber == matroskaSubtitleInfo.TrackNumber);
+        if (_containerDocument != null && containerTrack != null &&
+            TrackCodecRegistry.Default.Find(containerTrack.CodecId) != null)
+        {
+            LoadContainerTrack(containerTrack, closeVideo: true);
+            return true;
         }
 
         var sub = await ExtractMatroskaSubtitleAsync(matroska, matroskaSubtitleInfo.TrackNumber);
