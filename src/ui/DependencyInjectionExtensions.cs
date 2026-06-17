@@ -274,10 +274,12 @@ public static class DependencyInjectionExtensions
         collection.AddTransient<IZipUnpacker, ZipUnpacker>();
 
         // FCCD container-document layer. LinkCast-free: the only injected seam is
-        // IFfmpegPathProvider, bound here to the PATH-resolving default. (A bundled-binary
-        // provider can be registered by an integration to override it.) The format/codec
-        // registries resolve to their shared Default singletons.
-        collection.AddSingleton<Nikse.SubtitleEdit.Containers.IFfmpegPathProvider, Nikse.SubtitleEdit.Containers.PathFfmpegProvider>();
+        // IFfmpegPathProvider, bound here to SeFfmpegPathProvider so the container save/remux
+        // resolves the SAME configured ffmpeg the rest of SubtitleEdit uses (one source of
+        // truth). An integration (e.g. a bundled-binary distribution) can register its own
+        // provider to override this default. The format/codec registries resolve to their
+        // shared Default singletons.
+        collection.AddSingleton<Nikse.SubtitleEdit.Containers.IFfmpegPathProvider, Nikse.SubtitleEdit.Logic.Media.SeFfmpegPathProvider>();
         collection.AddSingleton(_ => Nikse.SubtitleEdit.Containers.TrackCodecRegistry.Default);
         collection.AddSingleton(_ => Nikse.SubtitleEdit.Containers.ContainerFormatRegistry.Default);
 
