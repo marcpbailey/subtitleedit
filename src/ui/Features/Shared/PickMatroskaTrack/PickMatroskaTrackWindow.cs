@@ -95,6 +95,7 @@ public class PickMatroskaTrackWindow : Window
     private static Border MakeTracksView(PickMatroskaTrackViewModel vm)
     {
         var booleanToCheckMarkConverter = new BooleanToCheckMarkConverter();
+        var isEditingCell = false;
         var dataGridTracks = TableViewExtras.MakeTableView(multiSelect: false);
         dataGridTracks.Width = double.NaN;
         dataGridTracks.Height = double.NaN;
@@ -117,7 +118,37 @@ public class PickMatroskaTrackWindow : Window
             Header = Se.Language.General.Name,
             CellTheme = UiUtil.TableViewCellTheme,
             HeaderTheme = UiUtil.TableViewColumnHeaderTheme,
-            Binding = new Binding(nameof(MatroskaTrackInfoDisplay.Name)),
+            CellTemplate = new FuncDataTemplate<MatroskaTrackInfoDisplay>((row, _) =>
+            {
+                if (row == null)
+                {
+                    return new TextBlock();
+                }
+
+                if (!vm.IsContainerMode)
+                {
+                    return new TextBlock { Text = row.Name };
+                }
+
+                var textBox = new TextBox
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Margin = new Thickness(2, 1),
+                    [!TextBox.TextProperty] = new Binding(nameof(MatroskaTrackInfoDisplay.Name)) { Mode = BindingMode.TwoWay },
+                };
+                textBox.GotFocus += (_, _) => isEditingCell = true;
+                textBox.LostFocus += (_, _) => isEditingCell = false;
+                textBox.AttachedToVisualTree += (_, _) =>
+                {
+                    if (row.FocusName)
+                    {
+                        row.FocusName = false;
+                        textBox.Focus();
+                        textBox.SelectAll();
+                    }
+                };
+                return textBox;
+            }),
             Width = new GridLength(1, GridUnitType.Star),
         };
         var languageColumn = new SeTableViewColumn
@@ -125,8 +156,32 @@ public class PickMatroskaTrackWindow : Window
             Header = Se.Language.General.Language,
             CellTheme = UiUtil.TableViewCellTheme,
             HeaderTheme = UiUtil.TableViewColumnHeaderTheme,
-            Binding = new Binding(nameof(MatroskaTrackInfoDisplay.Language)),
-            Width = new GridLength(100),
+            CellTemplate = new FuncDataTemplate<MatroskaTrackInfoDisplay>((row, _) =>
+            {
+                if (row == null)
+                {
+                    return new TextBlock();
+                }
+
+                if (!vm.IsContainerMode)
+                {
+                    return new TextBlock { Text = row.Language };
+                }
+
+                var languageBox = new AutoCompleteBox
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Margin = new Thickness(2, 1),
+                    ItemsSource = vm.LanguageCodes,
+                    FilterMode = AutoCompleteFilterMode.StartsWith,
+                    MinimumPrefixLength = 0,
+                    [!AutoCompleteBox.TextProperty] = new Binding(nameof(MatroskaTrackInfoDisplay.Language)) { Mode = BindingMode.TwoWay },
+                };
+                languageBox.GotFocus += (_, _) => isEditingCell = true;
+                languageBox.LostFocus += (_, _) => isEditingCell = false;
+                return languageBox;
+            }),
+            Width = new GridLength(120),
         };
         var codecColumn = new SeTableViewColumn
         {
@@ -162,18 +217,14 @@ public class PickMatroskaTrackWindow : Window
 
         dataGridTracks.Bind(TableView.SelectedItemProperty, new Binding(nameof(vm.SelectedTrack)));
         dataGridTracks.SelectionChanged += vm.TracksGridSelectionChanged;
-        dataGridTracks.DoubleTapped += (_, _) => vm.OkCommand.Execute(null);
+        dataGridTracks.DoubleTapped += (_, _) =>
+        {
+            if (!isEditingCell)
+            {
+                vm.OkCommand.Execute(null);
+            }
+        };
         vm.TracksGrid = dataGridTracks;
-
-        // Track order is presentation-only (OK uses the selected item), so the
-        // in-place header sorter is safe.
-        new TableViewHeaderSorter(dataGridTracks)
-            .AddSortable<MatroskaTrackInfoDisplay, int>(numberColumn, x => x.TrackNumber)
-            .AddSortable<MatroskaTrackInfoDisplay, string>(nameColumn, x => x.Name)
-            .AddSortable<MatroskaTrackInfoDisplay, string>(languageColumn, x => x.Language)
-            .AddSortable<MatroskaTrackInfoDisplay, string>(codecColumn, x => x.Codec)
-            .AddSortable<MatroskaTrackInfoDisplay, bool>(defaultColumn, x => x.IsDefault)
-            .AddSortable<MatroskaTrackInfoDisplay, bool>(forcedColumn, x => x.IsForced);
 
         return UiUtil.MakeBorderForControlNoPadding(dataGridTracks);
     }

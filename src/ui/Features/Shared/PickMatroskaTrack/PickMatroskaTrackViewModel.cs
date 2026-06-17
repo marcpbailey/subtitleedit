@@ -78,6 +78,9 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     // Only bother with the progress window for files large enough that the read is noticeable.
     private const long MatroskaProgressWindowMinFileSize = 25 * 1024 * 1024; // 25 MB
 
+    /// <summary>ISO 639-2 three-letter codes, suggestions for the inline Language cell (overridable).</summary>
+    public List<string> LanguageCodes { get; }
+
     public PickMatroskaTrackViewModel(IFileHelper fileHelper, IWindowService windowService)
     {
         _fileHelper = fileHelper;
@@ -87,6 +90,12 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         WindowTitle = string.Empty;
         SubtitleCountText = string.Empty;
         Rows = new ObservableCollection<MatroskaSubtitleCueDisplay>();
+        LanguageCodes = Iso639Dash2LanguageCode.List
+            .Select(l => l.ThreeLetterCode)
+            .Where(c => !string.IsNullOrEmpty(c))
+            .Distinct()
+            .OrderBy(c => c, StringComparer.Ordinal)
+            .ToList();
         _matroskaTracks = new List<MatroskaTrackInfo>();
         _fileName = string.Empty;
     }
@@ -327,6 +336,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             return;
         }
 
+        ApplyInlineTrackEdits();
         SelectedMatroskaTrack = SelectedTrack?.MatroskaTrackInfo;
         OkPressed = true;
         Close();
@@ -339,29 +349,28 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     }
 
     // ── FCCD track CRUD (container mode only) ────────────────────────────────────
+    // Name and Language are edited inline in the grid; New/Import add a row and focus its Name
+    // cell. Inline edits are applied to the document on OK (ApplyInlineTrackEdits).
 
     [RelayCommand]
-    private async Task NewTrack()
+    private void NewTrack()
     {
-        if (_containerDocument == null || Window == null)
-        {
-            return;
-        }
-
-        var meta = await ShowMetadataDialog("New track", string.Empty, string.Empty);
-        if (meta == null)
+        if (_containerDocument == null)
         {
             return;
         }
 
         var subtitle = new Subtitle();
         var format = new WebVTT();
-        var track = CreateAddedTrack(meta.Value.language, meta.Value.title);
+        var track = CreateAddedTrack(string.Empty, string.Empty);
         _containerDocument.StageAdd(track, subtitle, format);
         // Seed the working buffer so the new track can be opened/edited before the next save.
         _containerDocument.SyncTrackBuffer(track, subtitle, format);
-        AddTrackRow(track);
+
+        var row = AddTrackRow(track);
+        row.FocusName = true;
         UpdateOkEnabled();
+        SelectAndScrollToRow(Tracks.Count - 1);
     }
 
     [RelayCommand]
@@ -385,19 +394,16 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             return;
         }
 
-        var meta = await ShowMetadataDialog("Import track", string.Empty, Path.GetFileNameWithoutExtension(file));
-        if (meta == null)
-        {
-            return;
-        }
-
         // WebVTT is the only MKV track codec today; the source is serialized through it on save.
         var format = new WebVTT();
-        var track = CreateAddedTrack(meta.Value.language, meta.Value.title);
+        var track = CreateAddedTrack(string.Empty, Path.GetFileNameWithoutExtension(file));
         _containerDocument.StageAdd(track, subtitle, format);
         _containerDocument.SyncTrackBuffer(track, subtitle, format);
-        AddTrackRow(track);
+
+        var row = AddTrackRow(track);
+        row.FocusName = true;
         UpdateOkEnabled();
+        SelectAndScrollToRow(Tracks.Count - 1);
     }
 
     [RelayCommand]
@@ -424,41 +430,37 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         UpdateOkEnabled();
     }
 
-    [RelayCommand]
-    private async Task EditMetadata()
+    // Push the inline-edited Name/Language values into the document before confirming. Added
+    // tracks carry their metadata directly (they are muxed from staged content); existing tracks
+    // whose metadata changed get a staged metadata edit (so Save remuxes them).
+    private void ApplyInlineTrackEdits()
     {
-        if (_containerDocument == null || SelectedTrack?.ContainerTrack == null)
+        if (_containerDocument == null)
         {
             return;
         }
 
-        var track = SelectedTrack.ContainerTrack;
-        var meta = await ShowMetadataDialog("Edit track metadata", track.Language, track.Title);
-        if (meta == null)
+        foreach (var row in Tracks)
         {
-            return;
+            var track = row.ContainerTrack;
+            if (track == null)
+            {
+                continue;
+            }
+
+            var name = row.Name ?? string.Empty;
+            var lang = row.Language ?? string.Empty;
+
+            if (track.IsAdded)
+            {
+                track.Title = name;
+                track.Language = lang;
+            }
+            else if (track.Title != name || track.Language != lang)
+            {
+                _containerDocument.StageEditMetadata(track, lang, name);
+            }
         }
-
-        _containerDocument.StageEditMetadata(track, meta.Value.language, meta.Value.title);
-        SelectedTrack.Language = meta.Value.language;
-        SelectedTrack.Name = meta.Value.title;
-    }
-
-    private async Task<(string language, string title)?> ShowMetadataDialog(string windowTitle, string language, string title)
-    {
-        if (Window == null)
-        {
-            return null;
-        }
-
-        var result = await _windowService.ShowDialogAsync<TrackMetadataWindow, TrackMetadataViewModel>(
-            Window, vm => vm.Initialize(windowTitle, language, title));
-        if (!result.OkPressed)
-        {
-            return null;
-        }
-
-        return (result.Language, result.TrackName);
     }
 
     private ContainerTrackInfo CreateAddedTrack(string language, string title)
@@ -469,9 +471,9 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         return new ContainerTrackInfo(trackNumber, subtitleStreamIndex, language, title, "S_TEXT/WEBVTT");
     }
 
-    private void AddTrackRow(ContainerTrackInfo track)
+    private MatroskaTrackInfoDisplay AddTrackRow(ContainerTrackInfo track)
     {
-        Tracks.Add(new MatroskaTrackInfoDisplay
+        var row = new MatroskaTrackInfoDisplay
         {
             TrackNumber = track.TrackNumber,
             Codec = track.CodecId,
@@ -486,7 +488,9 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
                 Name = track.Title,
                 IsSubtitle = true,
             },
-        });
+        };
+        Tracks.Add(row);
+        return row;
     }
 
     private void UpdateOkEnabled()
