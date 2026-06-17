@@ -284,6 +284,7 @@ public class PickMatroskaTrackWindow : Window
         };
         vm.TracksGrid = dataGridTracks;
 
+        // Add a track via the standard New button (below); per-row ✕ deletes. (No inline +.)
         return UiUtil.MakeBorderForControlNoPadding(dataGridTracks);
     }
 
