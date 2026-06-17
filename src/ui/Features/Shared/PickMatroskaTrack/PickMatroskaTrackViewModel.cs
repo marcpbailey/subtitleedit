@@ -56,6 +56,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     private string _fileName;
     private IContainerDocument? _containerDocument;
     private bool _openInNewAction;
+    private int? _selectTrackNumber;
 
     // Existing tracks the user removed in this picker session; applied as StageDelete on OK.
     private readonly List<ContainerTrackInfo> _pendingDeletes = new();
@@ -104,13 +105,14 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     }
 
     public void Initialize(MatroskaFile? matroskaFile, List<MatroskaTrackInfo> matroskaTracks, string fileName,
-        IContainerDocument? containerDocument = null, bool openInNewAction = false)
+        IContainerDocument? containerDocument = null, bool openInNewAction = false, int? selectTrackNumber = null)
     {
         _matroskaFile = matroskaFile;
         _matroskaTracks = matroskaTracks;
         _fileName = fileName;
         _containerDocument = containerDocument;
         _openInNewAction = openInNewAction;
+        _selectTrackNumber = selectTrackNumber;
         IsContainerMode = containerDocument != null;
         WindowTitle = string.Format(Se.Language.File.PickMatroskaTrackX, fileName);
         foreach (var track in _matroskaTracks)
@@ -138,14 +140,36 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             Tracks.Add(display);
         }
 
-        // A container declares a single default; if the file marked several, keep the first.
-        var firstDefault = Tracks.FirstOrDefault(t => t.IsDefaultTrack);
+        // A container declares a single default. If the file marked several, keep the first; if it
+        // marked none, silently pick the first (set on the document too, so it round-trips on the
+        // next save without marking the document dirty just for opening it).
+        var firstDefault = Tracks.FirstOrDefault(t => t.IsDefaultTrack) ?? Tracks.FirstOrDefault();
         foreach (var t in Tracks)
         {
             t.IsDefaultTrack = ReferenceEquals(t, firstDefault);
+            if (t.ContainerTrack != null)
+            {
+                t.ContainerTrack.IsDefault = t.IsDefaultTrack;
+            }
         }
 
         UpdateOkEnabled();
+    }
+
+    /// <summary>Index of the row to select on open: the requested track, else the default, else 0.</summary>
+    internal int InitialSelectionIndex()
+    {
+        if (_selectTrackNumber.HasValue)
+        {
+            var idx = Tracks.ToList().FindIndex(t => t.TrackNumber == _selectTrackNumber.Value);
+            if (idx >= 0)
+            {
+                return idx;
+            }
+        }
+
+        var defaultIdx = Tracks.ToList().FindIndex(t => t.IsDefaultTrack);
+        return defaultIdx >= 0 ? defaultIdx : 0;
     }
 
     private void Close()
@@ -383,9 +407,15 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             return;
         }
 
-        var track = CreateAddedTrack(string.Empty, string.Empty);
+        // A new track gets a sensible default language; if the container has no default yet, it
+        // becomes the default (so a brand-new container's sole track is valid for OK).
+        var track = CreateAddedTrack("eng", string.Empty);
         var row = AddTrackRow(track, isSessionNew: true, pending: new Subtitle(), format: new WebVTT());
-        row.FocusName = true;
+        if (Tracks.All(t => !t.IsDefaultTrack))
+        {
+            row.IsDefaultTrack = true;
+        }
+
         SelectRow(row);
     }
 
@@ -411,9 +441,13 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         }
 
         // WebVTT is the only MKV track codec today; the source is serialized through it on save.
-        var track = CreateAddedTrack(string.Empty, Path.GetFileNameWithoutExtension(file));
+        var track = CreateAddedTrack("eng", Path.GetFileNameWithoutExtension(file));
         var row = AddTrackRow(track, isSessionNew: true, pending: subtitle, format: new WebVTT());
-        row.FocusName = true;
+        if (Tracks.All(t => !t.IsDefaultTrack))
+        {
+            row.IsDefaultTrack = true;
+        }
+
         SelectRow(row);
     }
 
@@ -857,6 +891,11 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         {
             return;
         }
+
+        // Set the selection synchronously so Ok-enabling reflects it on first render; scroll async.
+        SelectedTrack = Tracks[index];
+        IsTrackSelected = true;
+        UpdateOkEnabled();
 
         Dispatcher.UIThread.Post(() =>
         {
