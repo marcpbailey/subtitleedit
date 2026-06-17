@@ -593,11 +593,20 @@ public sealed class MkvContainerDocument : IContainerDocument
             replacedStreamToInput[op.Track.SubtitleStreamIndex] = inputSlot;
         }
 
-        // Add an input for each added track.
+        // Add an input for each added track. Prefer the live working buffer (an added track may
+        // have been edited in the editor after it was staged), falling back to the staged content.
         var addedToInput = new Dictionary<int, int>(); // TrackNumber → inputSlot
         foreach (var op in addOps)
         {
-            var tempFile = WriteTempSubtitleFile(op.Content, op.Format, op.Track, out var codec);
+            var content = op.Content;
+            var format = op.Format;
+            if (_buffers.TryGetValue(op.Track.TrackNumber, out var buf))
+            {
+                content = buf.Subtitle;
+                format = buf.Format;
+            }
+
+            var tempFile = WriteTempSubtitleFile(content, format, op.Track, out var codec);
             tempFilesOut.Add(tempFile);
             int inputSlot = args.Count(a => a == "-i");
             args.Add("-i");
