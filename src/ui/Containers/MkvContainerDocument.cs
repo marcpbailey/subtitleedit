@@ -43,11 +43,16 @@ public sealed class MkvContainerDocument : IContainerDocument
 
     private string _filePath;
     private bool _disposed;
+    private string? _lastError;
 
     // True until the first successful Save: the container file does not exist yet (File>New
-    // Container). In this state Save muxes only the added tracks into a brand-new .mkv (no
-    // source input / -map 0). Cleared once the file is written.
+    // Container). In this state Save muxes the source media (if any) plus the added tracks into a
+    // brand-new .mkv. Cleared once the file is written.
     private bool _isNew;
+
+    // For a new container, the base media file (video/audio) to mux the new subtitle tracks into,
+    // or null for a subtitle-only container.
+    private string? _sourceMediaPath;
 
     // All subtitle tracks as enumerated from the container.
     private readonly List<ContainerTrackInfo> _subtitleTracks = new();
@@ -117,16 +122,22 @@ public sealed class MkvContainerDocument : IContainerDocument
 
     /// <summary>
     /// Creates a brand-new (not-yet-written) MKV container document at <paramref name="filePath"/>.
-    /// The file is not touched until the first <see cref="SaveAsync"/>, which muxes the staged
-    /// added tracks into a new container. Until then the document holds zero tracks, so callers
+    /// The file is not touched until the first <see cref="SaveAsync"/>, which muxes
+    /// <paramref name="sourceMediaPath"/> (a base video/audio file, if given) plus the staged added
+    /// tracks into a new container. Until then the document holds zero subtitle tracks, so callers
     /// (e.g. File&gt;New Container) must stage at least one track before saving; abandoning it
     /// writes nothing.
     /// </summary>
     public static MkvContainerDocument CreateNew(
         string filePath,
+        string? sourceMediaPath = null,
         IFfmpegPathProvider? ffmpegProvider = null,
         TrackCodecRegistry? codecRegistry = null)
-        => new MkvContainerDocument(filePath, ffmpegProvider, codecRegistry, isNew: true);
+    {
+        var doc = new MkvContainerDocument(filePath, ffmpegProvider, codecRegistry, isNew: true);
+        doc._sourceMediaPath = string.IsNullOrWhiteSpace(sourceMediaPath) ? null : sourceMediaPath;
+        return doc;
+    }
 
     // ── IContainerDocument: Identity ─────────────────────────────────────────
 
@@ -135,6 +146,9 @@ public sealed class MkvContainerDocument : IContainerDocument
 
     /// <inheritdoc/>
     public bool IsDirty => _subtitleTracks.Any(t => t.IsDirty || t.IsAdded || t.IsDeleted);
+
+    /// <inheritdoc/>
+    public string? LastError => _lastError;
 
     // ── IContainerDocument: Track enumeration ─────────────────────────────────
 
@@ -275,6 +289,7 @@ public sealed class MkvContainerDocument : IContainerDocument
     public async Task<bool> SaveAsync()
     {
         EnsureNotDisposed();
+        _lastError = null;
 
         // Fire TrackAboutToSave for every dirty track (cancellable).
         foreach (var track in _subtitleTracks.Where(t => t.IsDirty && !t.IsDeleted))
@@ -291,8 +306,12 @@ public sealed class MkvContainerDocument : IContainerDocument
         try
         {
             var ok = await RunRemuxAsync(_filePath, tempMkv, saveAs: false);
-            if (!ok || !File.Exists(tempMkv))
+            if (!ok || !File.Exists(tempMkv) || !HasStreams(tempMkv))
             {
+                if (ok && File.Exists(tempMkv) && _lastError == null)
+                {
+                    _lastError = "ffmpeg produced an empty container (no streams were written).";
+                }
                 TryDelete(tempMkv);
                 return false;
             }
@@ -318,6 +337,7 @@ public sealed class MkvContainerDocument : IContainerDocument
         if (string.IsNullOrWhiteSpace(destinationPath))
             throw new ArgumentException("destinationPath must not be empty.", nameof(destinationPath));
         EnsureNotDisposed();
+        _lastError = null;
 
         destinationPath = Path.GetFullPath(destinationPath);
         var dir = Path.GetDirectoryName(destinationPath)!;
@@ -326,8 +346,12 @@ public sealed class MkvContainerDocument : IContainerDocument
         try
         {
             var ok = await RunRemuxAsync(_filePath, tempMkv, saveAs: true);
-            if (!ok || !File.Exists(tempMkv))
+            if (!ok || !File.Exists(tempMkv) || !HasStreams(tempMkv))
             {
+                if (ok && File.Exists(tempMkv) && _lastError == null)
+                {
+                    _lastError = "ffmpeg produced an empty container (no streams were written).";
+                }
                 TryDelete(tempMkv);
                 return false;
             }
@@ -400,7 +424,10 @@ public sealed class MkvContainerDocument : IContainerDocument
                     subtitleStreamIndex: subStreamIndex,
                     language: t.Language,
                     title: t.Name,
-                    codecId: t.CodecId);
+                    codecId: t.CodecId)
+                {
+                    IsDefault = t.IsDefault,
+                };
                 _subtitleTracks.Add(info);
 
                 // Eagerly fetch raw bytes so we can parse lazily later without
@@ -541,9 +568,14 @@ public sealed class MkvContainerDocument : IContainerDocument
         var args = new List<string> { "-y" };
         if (!_isNew)
         {
-            // A new container has no source to map from; only the added tracks are muxed.
             args.Add("-i");
             args.Add(sourcePath);
+        }
+        else if (_sourceMediaPath != null)
+        {
+            // New container built on a base media file (video/audio); its streams are mapped below.
+            args.Add("-i");
+            args.Add(_sourceMediaPath);
         }
 
         // Add an input for each replaced track (in subtitle-stream-index order to preserve ordering).
@@ -604,6 +636,12 @@ public sealed class MkvContainerDocument : IContainerDocument
                     args.Add("-map"); args.Add($"0:s:{t.SubtitleStreamIndex}");
                 }
             }
+        }
+        else if (_sourceMediaPath != null)
+        {
+            // New container: take every stream from the base media (video/audio/...), then append
+            // the added subtitle tracks below.
+            args.Add("-map"); args.Add("0");
         }
 
         foreach (var kvp in addedToInput)
@@ -696,10 +734,22 @@ public sealed class MkvContainerDocument : IContainerDocument
                 metadataArgs.Add($"title={meta.title}");
             }
         }
+
+        // Default disposition: when any subtitle track is marked default, write exactly that one
+        // as the default and clear the flag on the others so the choice round-trips. (This also
+        // clears other disposition flags such as "forced" on the affected subtitle streams.)
+        if (outputOrder.Any(t => t.IsDefault))
+        {
+            for (int outIdx = 0; outIdx < outputOrder.Count; outIdx++)
+            {
+                metadataArgs.Add($"-disposition:s:{outIdx}");
+                metadataArgs.Add(outputOrder[outIdx].IsDefault ? "default" : "0");
+            }
+        }
     }
 
     // Execute ffmpeg with the given argument list. Returns true on exit 0.
-    private static async Task<bool> ExecFfmpegAsync(string ffmpeg, List<string> argList)
+    private async Task<bool> ExecFfmpegAsync(string ffmpeg, List<string> argList)
     {
         var psi = new ProcessStartInfo
         {
@@ -727,7 +777,30 @@ public sealed class MkvContainerDocument : IContainerDocument
         proc.BeginOutputReadLine();
 
         await proc.WaitForExitAsync();
+
+        if (proc.ExitCode != 0)
+        {
+            string tail;
+            lock (stderr) { tail = stderr.ToString(); }
+            _lastError = string.IsNullOrWhiteSpace(tail) ? $"ffmpeg exited with code {proc.ExitCode}." : tail.Trim();
+        }
+
         return proc.ExitCode == 0;
+    }
+
+    // True when path is a Matroska file with at least one stream (guards the "Output file is
+    // empty, nothing was encoded" case, where ffmpeg exits 0 but writes a stream-less file).
+    private static bool HasStreams(string path)
+    {
+        try
+        {
+            using var mkv = new MatroskaFile(path);
+            return mkv.IsValid && mkv.GetTracks(subtitleOnly: false).Count > 0;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     // ── Private: helpers ──────────────────────────────────────────────────────
