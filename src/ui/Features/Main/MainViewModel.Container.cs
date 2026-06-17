@@ -5,12 +5,16 @@
 // The loaded editor Subtitle is a *view* onto the active track; per-track edits live in
 // the document's working buffers and are flushed by a single atomic Save.
 
+using System;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Nikse.SubtitleEdit.Containers;
 using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Features.Shared;
+using Nikse.SubtitleEdit.Logic.Config;
 
 namespace Nikse.SubtitleEdit.Features.Main;
 
@@ -151,6 +155,111 @@ public partial class MainViewModel
         {
             _switchingContainerTrack = false;
         }
+    }
+
+    /// <summary>
+    /// FCCD Save (Cmd+S) for an open container: fold the active view's edits into its working
+    /// buffer, then remux the union of dirty / added / deleted tracks back into the same .mkv
+    /// in one atomic ffmpeg pass (temp file + rename), preserving subtitle stream order and
+    /// per-track language/title. The standalone single-file Save path is unchanged.
+    /// </summary>
+    private async Task<bool> SaveContainerDocument()
+    {
+        if (_containerDocument == null)
+        {
+            return false;
+        }
+
+        SyncActiveContainerTrackIfDirty();
+
+        if (!_containerDocument.IsDirty)
+        {
+            ShowStatus(Se.Language.Main.NothingToSave);
+            return true;
+        }
+
+        bool ok;
+        try
+        {
+            ok = await _containerDocument.SaveAsync();
+        }
+        catch (Exception ex)
+        {
+            Se.LogError(ex);
+            await MessageBox.Show(Window!, Se.Language.General.Error,
+                string.Format(Se.Language.General.CouldNotSaveFileXErrorY, _containerDocument.FilePath, ex.Message),
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
+        }
+
+        if (!ok)
+        {
+            await MessageBox.Show(Window!, Se.Language.General.Error,
+                string.Format(Se.Language.General.CouldNotSaveFileXErrorY, _containerDocument.FilePath, "ffmpeg remux failed"),
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
+        }
+
+        // Saved: the document cleared its dirty/staged state. Re-baseline the editor and refresh
+        // the per-track dirty markers in the toolbar selector.
+        _changeSubtitleHash = GetFastHash();
+        EnsureContainerTrackSelector();
+        ShowStatus(string.Format(Se.Language.General.SavedChangesToX, _containerDocument.FilePath));
+        return true;
+    }
+
+    /// <summary>
+    /// FCCD Save As for an open container: write the whole container (all tracks + pending
+    /// edits) to a new .mkv. The original file is untouched and stays the open document. This
+    /// is NOT a single-track export (that lives in the Track Picker).
+    /// </summary>
+    private async Task<bool> SaveContainerAs()
+    {
+        if (_containerDocument == null)
+        {
+            return false;
+        }
+
+        var suggested = Path.GetFileNameWithoutExtension(_containerDocument.FilePath);
+        var destination = await _fileHelper.PickSaveFile(
+            Window!,
+            new[] { ("Matroska", ".mkv") },
+            suggested,
+            Se.Language.General.SaveFileAsTitle);
+        _shortcutManager.ClearKeys();
+        if (string.IsNullOrEmpty(destination))
+        {
+            return false;
+        }
+
+        // Fold the active view's edits in so the new container includes them; the original
+        // document keeps its pending edits (Save As does not commit them).
+        SyncActiveContainerTrackIfDirty();
+
+        bool ok;
+        try
+        {
+            ok = await _containerDocument.SaveAsAsync(destination);
+        }
+        catch (Exception ex)
+        {
+            Se.LogError(ex);
+            await MessageBox.Show(Window!, Se.Language.General.Error,
+                string.Format(Se.Language.General.CouldNotSaveFileXErrorY, destination, ex.Message),
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
+        }
+
+        if (!ok)
+        {
+            await MessageBox.Show(Window!, Se.Language.General.Error,
+                string.Format(Se.Language.General.CouldNotSaveFileXErrorY, destination, "ffmpeg remux failed"),
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
+        }
+
+        ShowStatus(string.Format(Se.Language.General.SavedChangesToX, destination));
+        return true;
     }
 
     /// <summary>Clears all container/track UI state. Called when the container is disposed.</summary>
