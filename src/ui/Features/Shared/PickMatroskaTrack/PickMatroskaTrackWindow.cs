@@ -91,7 +91,7 @@ public class PickMatroskaTrackWindow : Window
         {
             Dispatcher.UIThread.InvokeAsync(() =>
             {
-                vm.SelectAndScrollToRow(0);
+                vm.SelectAndScrollToRow(vm.InitialSelectionIndex());
                 TableViewExtras.FocusRow(vm.TracksGrid);
                 if (vm.ShouldOpenInNewAction)
                 {
