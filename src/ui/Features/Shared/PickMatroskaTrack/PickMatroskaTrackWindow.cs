@@ -216,7 +216,10 @@ public class PickMatroskaTrackWindow : Window
                         {
                             Text = option?.Display ?? string.Empty,
                             Margin = new Thickness(4, 2),
+                            MinWidth = 130,
                         }),
+                    [!InputElement.IsHitTestVisibleProperty] =
+                        new Binding(nameof(MatroskaTrackInfoDisplay.IsSelectedRow)),
                     [!AutoCompleteBox.TextProperty] = new Binding(nameof(MatroskaTrackInfoDisplay.Language)) { Mode = BindingMode.TwoWay },
                 };
                 languageBox.GotFocus += (_, _) =>
@@ -233,7 +236,7 @@ public class PickMatroskaTrackWindow : Window
                 };
                 return languageBox;
             }),
-            Width = new GridLength(150),
+            Width = new GridLength(64),
         };
         var codecColumn = new SeTableViewColumn
         {
