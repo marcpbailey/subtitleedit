@@ -40,6 +40,12 @@ public partial class MainViewModel
     // Guard so the "New track…" shortcut cannot open two Track Pickers on the same document.
     private bool _openingTrackPicker;
 
+    // True while ANY Track Picker (toolbar New/Edit, multi-track open, or New Container) is modally
+    // open. Opening another document then — e.g. a macOS app-icon / Finder activation, which fires
+    // regardless of in-app modality — must be refused: it would dispose the container the picker
+    // still holds, crashing on the picker's OK (ObjectDisposedException).
+    private bool _trackPickerOpen;
+
     // The container subtitle tracks an editor codec can actually handle (text tracks today).
     // Image/OCR tracks (PGS/DVBSUB/VOBSUB/TextST) are preserved through muxing but never edited
     // through the document, so they are excluded from the selector and the active-view path.
@@ -120,7 +126,11 @@ public partial class MainViewModel
             // then open the Track Picker (New mode auto-triggers its New action). Guard against
             // double-open.
             var openInNew = display.Kind == ContainerTrackDisplayKind.NewTrack;
-            EnsureContainerTrackSelector();
+            // Snap the visible selection back to the active track. Re-assigning SelectedItem
+            // synchronously inside this SelectionChanged callback is ignored by the ComboBox — the
+            // sentinel label would stick, and re-picking the same sentinel fires no change so the
+            // picker would not reopen — so defer it one UI tick.
+            Dispatcher.UIThread.Post(EnsureContainerTrackSelector);
             if (_openingTrackPicker)
             {
                 return;
@@ -169,6 +179,7 @@ public partial class MainViewModel
         }
 
         _openingTrackPicker = true;
+        _trackPickerOpen = true;
         var matroska = new MatroskaFile(path);
         try
         {
@@ -176,6 +187,13 @@ public partial class MainViewModel
             var activeTrackNumber = _activeContainerTrack?.TrackNumber;
             var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
                 vm => vm.Initialize(matroska, subtitleList, path, _containerDocument, openInNewAction, activeTrackNumber));
+
+            // Defensive: the _trackPickerOpen guard now prevents a concurrent open from disposing the
+            // document while this picker was modal, but a null check here costs nothing.
+            if (_containerDocument == null)
+            {
+                return;
+            }
 
             if (result.OkPressed && result.SelectedMatroskaTrack != null)
             {
@@ -196,6 +214,7 @@ public partial class MainViewModel
         {
             matroska.Dispose();
             _openingTrackPicker = false;
+            _trackPickerOpen = false;
         }
     }
 
@@ -589,10 +608,10 @@ public partial class MainViewModel
 
         if (Se.Settings.Containers.SkipTrackPicker)
         {
-            // Skip the picker: seed a single default WebVTT track (language "eng"), mirroring the
-            // picker's New action for an empty container. The track starts empty; the file is still
-            // written on the first Save, like any new document.
-            var newTrack = new ContainerTrackInfo(1, 0, "eng", string.Empty, "S_TEXT/WEBVTT") { IsDefault = true };
+            // Skip the picker: seed a single default WebVTT track (language "eng", name "Track 1"),
+            // mirroring the picker's New action for an empty container. The track starts empty; the
+            // file is still written on the first Save, like any new document.
+            var newTrack = new ContainerTrackInfo(1, 0, "eng", "Track 1", "S_TEXT/WEBVTT") { IsDefault = true };
             var emptyContent = new Subtitle();
             var webvtt = new WebVTT();
             _containerDocument.StageAdd(newTrack, emptyContent, webvtt);
@@ -601,11 +620,21 @@ public partial class MainViewModel
         else
         {
             // Build the first track(s) via the picker; OK stays disabled until at least one exists.
-            var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
-                vm => vm.Initialize(null, new List<MatroskaTrackInfo>(), "Untitled", _containerDocument, openInNewAction: true));
+            _trackPickerOpen = true;
+            bool okPressed;
+            try
+            {
+                var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
+                    vm => vm.Initialize(null, new List<MatroskaTrackInfo>(), "Untitled", _containerDocument, openInNewAction: true));
+                okPressed = result.OkPressed;
+            }
+            finally
+            {
+                _trackPickerOpen = false;
+            }
 
             var hasTrack = _containerDocument.SubtitleTracks.Count(t => !t.IsDeleted) > 0;
-            if (!result.OkPressed || !hasTrack)
+            if (!okPressed || !hasTrack)
             {
                 // Aborted or empty: discard and leave nothing behind (nothing was written).
                 DisposeContainerDocument();
