@@ -209,7 +209,7 @@ public class PickMatroskaTrackWindow : Window
                 var languageBox = new AutoCompleteBox
                 {
                     HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0),
                     Padding = new Thickness(0),
                     BorderThickness = new Thickness(0),
@@ -238,6 +238,7 @@ public class PickMatroskaTrackWindow : Window
                         new Setter(TemplatedControl.BackgroundProperty, Brushes.Transparent),
                         new Setter(TemplatedControl.PaddingProperty, new Thickness(4, 0)),
                         new Setter(Layoutable.MinHeightProperty, 0d),
+                        new Setter(TextBox.VerticalContentAlignmentProperty, VerticalAlignment.Center),
                     },
                 });
                 languageBox.GotFocus += (_, _) =>
