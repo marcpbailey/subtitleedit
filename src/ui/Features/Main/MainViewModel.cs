@@ -2628,6 +2628,11 @@ public partial class MainViewModel :
         _containerDocument.Dispose();
         _containerDocument = null;
         ClearContainerTrackSelector();
+
+        // The document is now a standalone (track) document — refresh the doc-type toolbar tooltips
+        // immediately rather than waiting for the slow-timer backstop in UpdateTitleStatus.
+        _lastDocWasContainer = IsContainerDocumentActive;
+        UpdateToolbarTooltips();
     }
 
     private void ResetSubtitle(SubtitleFormat? format = null)
@@ -20574,6 +20579,100 @@ public partial class MainViewModel :
     /// <summary>
     /// OpenSubtitle - open subtitle file, video file is optional.
     /// </summary>
+    // True when two paths point at the same file, comparing normalized full paths
+    // (case-insensitive — macOS default) and resolving symlinks (e.g. /tmp -> /private/tmp),
+    // so the activation event's path and a CLI/stored path for the same file compare equal.
+    private static bool SamePath(string? a, string? b)
+    {
+        if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b))
+        {
+            return false;
+        }
+
+        try
+        {
+            var fa = Path.GetFullPath(a);
+            var fb = Path.GetFullPath(b);
+            if (string.Equals(fa, fb, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var ra = ResolveReal(fa);
+            var rb = ResolveReal(fb);
+            return string.Equals(ra, rb, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private static string ResolveReal(string fullPath)
+    {
+        try
+        {
+            var info = new FileInfo(fullPath);
+            return info.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? fullPath;
+        }
+        catch
+        {
+            return fullPath;
+        }
+    }
+
+    /// <summary>
+    /// Opens a file that arrived via the OS while the app is already running (macOS "open document"
+    /// / drag-onto-the-app-icon / Finder "Open With"). Unlike the in-app open commands, this entry
+    /// point applies the has-changes gate itself, so a dragged file replaces the current document
+    /// cleanly (prompting to save first) instead of opening behind it. The dedupe pre-check keeps the
+    /// macOS activation re-fire (which repeats the same file on focus while an open is in flight)
+    /// from popping a spurious save prompt for a file that is already opening or open.
+    /// </summary>
+    public async Task OpenFileFromActivation(string fileName)
+    {
+        if (string.IsNullOrEmpty(fileName))
+        {
+            return;
+        }
+
+        // Re-fired activation for the file already opening / open: ignore silently (no gate, no
+        // prompt). Mirrors SubtitleOpen's dedupe so the launch/activation storm stays a no-op.
+        if (SamePath(fileName, _openingFileName) ||
+            SamePath(fileName, _openMatroskaFileName) ||
+            (Subtitles.Count > 0 && SamePath(fileName, _subtitleFileName)))
+        {
+            return;
+        }
+
+        // A Track Picker is modally open (an OS activation fires regardless of in-app modality).
+        if (_trackPickerOpen)
+        {
+            // Undismissable: cancelling the picker would leave no active track to fall back to (the
+            // multi-track OPEN picker before a selection, or a New Container before its first track) —
+            // an incoherent document we can't anticipate — so cancel the open.
+            if (_activeContainerTrack == null)
+            {
+                return;
+            }
+
+            // Dismissable: cancel the picker and defer this open until it has fully closed. The
+            // deferred run (reposted by ClearTrackPickerOpen) goes through the has-changes gate, so
+            // Cancel there aborts the open and Discard/Save proceeds with it.
+            _pendingActivationOpen = fileName;
+            _activePickerVm?.CancelFromHost();
+            return;
+        }
+
+        // Genuinely a new file replacing the current document: gate on unsaved changes first.
+        if (!await HasChangesContinue())
+        {
+            return;
+        }
+
+        await SubtitleOpen(fileName);
+    }
+
     public async Task SubtitleOpen(
         string fileName,
         string? videoFileName = null,
@@ -22022,17 +22121,14 @@ public partial class MainViewModel :
             _containerDocument = null;
         }
 
-        // FCCD: honour the "skip track picker" preference. When on and the container's subtitle
-        // tracks resolve to exactly one default track, open that track directly instead of showing
-        // the Track Picker. Zero or multiple defaults stay ambiguous, so the picker still opens.
+        // FCCD: honour the "skip track picker" preference — open a track directly instead of the
+        // Track Picker. The default track is optional, so open the default if one is set, otherwise
+        // just the first track.
         if (subtitleList.Count > 1 && Se.Settings.Containers.SkipTrackPicker)
         {
-            var defaultTracks = subtitleList.Where(t => t.IsDefault).ToList();
-            if (defaultTracks.Count == 1)
-            {
-                await OpenMatroskaTrackDirect(defaultTracks[0], matroska, fileName);
-                return;
-            }
+            var target = subtitleList.FirstOrDefault(t => t.IsDefault) ?? subtitleList[0];
+            await OpenMatroskaTrackDirect(target, matroska, fileName);
+            return;
         }
 
         if (subtitleList.Count > 1)
@@ -22047,6 +22143,7 @@ public partial class MainViewModel :
                     var result =
                         await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(vm =>
                         {
+                            _activePickerVm = vm;
                             vm.Initialize(matroska, subtitleList, fileName, _containerDocument);
                         });
                     if (result.OkPressed && result.SelectedMatroskaTrack != null)
@@ -22074,7 +22171,7 @@ public partial class MainViewModel :
                 finally
                 {
                     matroska.Dispose();
-                    _trackPickerOpen = false;
+                    ClearTrackPickerOpen();
                 }
             });
         }
@@ -29244,11 +29341,15 @@ public partial class MainViewModel :
 
     private void UpdateTitleStatus(int mainHash, int originalHash)
     {
-        var text = Se.Language.General.Untitled;
-        if (!string.IsNullOrEmpty(_subtitleFileName))
-        {
-            text = Path.GetFileName(_subtitleFileName);
-        }
+        // FCCD: distinguish a video container from a standalone subtitle document. Show a
+        // doc-type emoji and the file's full name WITH extension (containers otherwise show the stem
+        // only, since _subtitleFileName is set to the stem for the active track).
+        var isContainer = IsContainerDocumentActive;
+        var docPath = isContainer ? _containerDocument!.FilePath : _subtitleFileName;
+        var text = string.IsNullOrEmpty(docPath)
+            ? Se.Language.General.Untitled
+            : Path.GetFileName(docPath);
+        text = (isContainer ? "🎬 " : "💬 ") + text;
 
         if (ShowColumnOriginalText)
         {
@@ -29281,6 +29382,14 @@ public partial class MainViewModel :
         {
             _lastWindowTitle = text;
             Window.Title = text;
+        }
+
+        // FCCD: when the document type flips (container <-> track), refresh the doc-type-aware toolbar
+        // tooltips. Cheap — only fires on the transition, off this same slow-timer cadence.
+        if (_lastDocWasContainer != isContainer)
+        {
+            _lastDocWasContainer = isContainer;
+            UpdateToolbarTooltips();
         }
 
         // FCCD: piggyback the same slow-timer cadence to mark the *active* container track dirty

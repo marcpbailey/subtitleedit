@@ -254,7 +254,7 @@ public class PickMatroskaTrackWindow : Window
                     VerticalAlignment = VerticalAlignment.Center,
                     [!RadioButton.IsCheckedProperty] = new Binding(nameof(MatroskaTrackInfoDisplay.IsDefaultTrack)) { Mode = BindingMode.OneWay },
                 };
-                radio.Click += (_, _) => vm.SetDefaultTrack(row);
+                radio.Click += (_, _) => vm.ToggleDefaultTrack(row);
                 return radio;
             }),
             Width = new GridLength(70),

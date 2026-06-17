@@ -173,13 +173,14 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             }
         }
 
-        // A container declares a single default. If the file marked several, keep the first; if it
-        // marked none, silently pick the first (set on the document too, so it round-trips on the
-        // next save without marking the document dirty just for opening it).
-        var firstDefault = Tracks.FirstOrDefault(t => t.IsDefaultTrack) ?? Tracks.FirstOrDefault();
+        // A container declares AT MOST one default — it is optional (zero or one). If the file marked
+        // several, keep the first and clear the rest; if it marked none, leave none. "First, do no
+        // harm": not inventing a default avoids the save's disposition pass clearing other flags
+        // (e.g. "forced") on streams the user never chose to change.
+        var firstDefault = Tracks.FirstOrDefault(t => t.IsDefaultTrack); // may be null = no default
         foreach (var t in Tracks)
         {
-            t.IsDefaultTrack = ReferenceEquals(t, firstDefault);
+            t.IsDefaultTrack = firstDefault != null && ReferenceEquals(t, firstDefault);
             if (t.ContainerTrack != null)
             {
                 t.ContainerTrack.IsDefault = t.IsDefaultTrack;
@@ -218,6 +219,12 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     {
         return _previewBluRayTrackNumber == trackNumber ? _previewBluRaySubtitles : null;
     }
+
+    /// <summary>
+    /// Dismisses the picker as if Cancel were pressed (OkPressed stays false). Called by the host
+    /// when an OS open arrives while the picker is modal, so the open can replace this document.
+    /// </summary>
+    internal void CancelFromHost() => Close();
 
     [RelayCommand]
     private async Task Export()
@@ -440,15 +447,10 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             return;
         }
 
-        // A new track gets a sensible default language; if the container has no default yet, it
-        // becomes the default (so a brand-new container's sole track is valid for OK).
+        // A new track gets a sensible default language. The default-track flag is optional (zero or
+        // one), so a new track is NOT auto-marked default — the user opts in via the radio.
         var track = CreateAddedTrack("eng", string.Empty);
         var row = AddTrackRow(track, isSessionNew: true, pending: new Subtitle(), format: new WebVTT());
-        if (Tracks.All(t => !t.IsDefaultTrack))
-        {
-            row.IsDefaultTrack = true;
-        }
-
         SelectRow(row);
     }
 
@@ -476,11 +478,6 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         // WebVTT is the only MKV track codec today; the source is serialized through it on save.
         var track = CreateAddedTrack("eng", Path.GetFileNameWithoutExtension(file));
         var row = AddTrackRow(track, isSessionNew: true, pending: subtitle, format: new WebVTT());
-        if (Tracks.All(t => !t.IsDefaultTrack))
-        {
-            row.IsDefaultTrack = true;
-        }
-
         SelectRow(row);
     }
 
@@ -644,12 +641,10 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             return;
         }
 
-        // Confirm needs: a single selected track that has a language, and exactly one default
-        // track across the container (a container must declare its default).
+        // Confirm needs a single selected track that has a language. The default track is optional
+        // (zero or one) — the radio already enforces "at most one" — so OK no longer requires one.
         var sel = SelectedTrack;
-        var selValid = sel != null && !string.IsNullOrWhiteSpace(sel.Language);
-        var oneDefault = Tracks.Count(t => t.IsDefaultTrack) == 1;
-        OkEnabled = selValid && oneDefault;
+        OkEnabled = sel != null && !string.IsNullOrWhiteSpace(sel.Language);
     }
 
     internal void OnKeyDownHandler(object? sender, KeyEventArgs e)
@@ -689,6 +684,27 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         foreach (var r in Tracks)
         {
             r.IsDefaultTrack = ReferenceEquals(r, row);
+        }
+    }
+
+    /// <summary>
+    /// Toggles the optional default flag: clears it if already set on <paramref name="row"/> (zero
+    /// defaults), otherwise makes <paramref name="row"/> the single default (one). Default is optional.
+    /// </summary>
+    internal void ToggleDefaultTrack(MatroskaTrackInfoDisplay? row)
+    {
+        if (row == null)
+        {
+            return;
+        }
+
+        if (row.IsDefaultTrack)
+        {
+            row.IsDefaultTrack = false;
+        }
+        else
+        {
+            SetDefaultTrack(row);
         }
     }
 
