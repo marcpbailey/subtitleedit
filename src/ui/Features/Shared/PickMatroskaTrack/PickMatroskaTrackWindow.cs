@@ -1,7 +1,9 @@
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
+using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -187,11 +189,11 @@ public class PickMatroskaTrackWindow : Window
                 };
                 return textBox;
             }),
-            Width = new GridLength(1, GridUnitType.Star),
+            Width = new GridLength(170),
         };
         var languageColumn = new SeTableViewColumn
         {
-            Header = Se.Language.General.Language,
+            Header = "Lang",
             CellTheme = UiUtil.TableViewCellTheme,
             HeaderTheme = UiUtil.TableViewColumnHeaderTheme,
             CellTemplate = new FuncDataTemplate<MatroskaTrackInfoDisplay>((row, _) =>
@@ -209,7 +211,7 @@ public class PickMatroskaTrackWindow : Window
                 var languageBox = new AutoCompleteBox
                 {
                     HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Stretch,
                     Margin = new Thickness(0),
                     Padding = new Thickness(0),
                     BorderThickness = new Thickness(0),
@@ -238,6 +240,7 @@ public class PickMatroskaTrackWindow : Window
                         new Setter(TemplatedControl.BackgroundProperty, Brushes.Transparent),
                         new Setter(TemplatedControl.PaddingProperty, new Thickness(4, 0)),
                         new Setter(Layoutable.MinHeightProperty, 0d),
+                        new Setter(Layoutable.VerticalAlignmentProperty, VerticalAlignment.Stretch),
                         new Setter(TextBox.VerticalContentAlignmentProperty, VerticalAlignment.Center),
                     },
                 });
@@ -255,7 +258,7 @@ public class PickMatroskaTrackWindow : Window
                 };
                 return languageBox;
             }),
-            Width = new GridLength(64),
+            Width = new GridLength(52),
         };
         var codecColumn = new SeTableViewColumn
         {
@@ -263,7 +266,7 @@ public class PickMatroskaTrackWindow : Window
             CellTheme = UiUtil.TableViewCellTheme,
             HeaderTheme = UiUtil.TableViewColumnHeaderTheme,
             Binding = new Binding(nameof(MatroskaTrackInfoDisplay.Codec)),
-            Width = new GridLength(140),
+            Width = new GridLength(100),
         };
         var defaultColumn = new SeTableViewColumn
         {
@@ -286,7 +289,7 @@ public class PickMatroskaTrackWindow : Window
                 radio.Click += (_, _) => vm.SetDefaultTrack(row);
                 return radio;
             }),
-            Width = new GridLength(70),
+            Width = new GridLength(52),
         };
         var forcedColumn = new SeTableViewColumn
         {
@@ -294,7 +297,7 @@ public class PickMatroskaTrackWindow : Window
             CellTheme = UiUtil.TableViewCellTheme,
             HeaderTheme = UiUtil.TableViewColumnHeaderTheme,
             Binding = new Binding(nameof(MatroskaTrackInfoDisplay.IsForced)) { Mode = BindingMode.OneWay, Converter = booleanToCheckMarkConverter },
-            Width = new GridLength(80),
+            Width = new GridLength(52),
         };
         var deleteColumn = new SeTableViewColumn
         {
@@ -317,10 +320,18 @@ public class PickMatroskaTrackWindow : Window
                     VerticalAlignment = VerticalAlignment.Center,
                     Command = vm.DeleteRowCommand,
                     CommandParameter = row,
-                    [!Visual.IsVisibleProperty] = new Binding(nameof(vm.IsContainerMode)) { Source = vm },
+                    [!Visual.IsVisibleProperty] = new MultiBinding
+                    {
+                        Converter = new FuncMultiValueConverter<bool, bool>(values => values.All(value => value)),
+                        Bindings =
+                        {
+                            new Binding(nameof(vm.IsContainerMode)) { Source = vm },
+                            new Binding(nameof(MatroskaTrackInfoDisplay.IsSelectedRow)),
+                        },
+                    },
                 };
             }),
-            Width = new GridLength(40),
+            Width = new GridLength(32),
         };
 
         dataGridTracks.Columns.Add(numberColumn);
