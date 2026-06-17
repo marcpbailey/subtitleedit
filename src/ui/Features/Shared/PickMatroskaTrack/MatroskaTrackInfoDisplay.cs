@@ -18,15 +18,6 @@ public partial class MatroskaTrackInfoDisplay : ObservableObject
     [ObservableProperty] private string _name;
     [ObservableProperty] private bool _isDefaultTrack;
 
-    // The Language column is an always-live combo bound to SelectedLanguage; picking an option drives
-    // the Language code string (which the rest of the picker / staging reads) via OnSelectedLanguageChanged.
-    [ObservableProperty] private LanguageOption? _selectedLanguage;
-
-    partial void OnSelectedLanguageChanged(LanguageOption? value)
-    {
-        Language = value?.Code ?? string.Empty;
-    }
-
     public MatroskaTrackInfo MatroskaTrackInfo { get; set; }
 
     // FCCD: the container-document track this row maps to (an existing track, or — for a row added

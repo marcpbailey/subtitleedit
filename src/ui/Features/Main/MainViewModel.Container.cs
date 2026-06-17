@@ -674,6 +674,13 @@ public partial class MainViewModel
             return;
         }
 
+        // The user committed to a new container (Yes or No) — fully detach the old document and close
+        // its video NOW, BEFORE the base-video picker, so the old movie doesn't keep playing behind it.
+        AddToRecentFiles(true);
+        ResetSubtitle();
+        DisposeContainerDocument();
+        VideoCloseFile();
+
         if (answer == MessageBoxResult.Yes)
         {
             var video = await _fileHelper.PickOpenVideoFile(Window, Se.Language.General.OpenVideoFileTitle);
@@ -682,12 +689,6 @@ public partial class MainViewModel
                 sourceMedia = video;
             }
         }
-
-        // Fully detach the old document: clear its tracks and close its video before creating new.
-        AddToRecentFiles(true);
-        ResetSubtitle();
-        DisposeContainerDocument();
-        VideoCloseFile();
 
         // Untitled (no path yet); the path is chosen on the first Save.
         _containerDocument = MkvContainerDocument.CreateNew(null, sourceMedia, _ffmpegPathProvider, TrackCodecRegistry.Default);
