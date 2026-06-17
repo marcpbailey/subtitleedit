@@ -85,6 +85,9 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     /// <summary>Codes shown in the Language AutoCompleteBox (ISO 639-2 + common subtitle codes).</summary>
     public List<string> LanguageCodes { get; }
 
+    /// <summary>Language options for the picker's Language combo: dropdown shows "code - name", value is the code.</summary>
+    public List<LanguageOption> LanguageOptions { get; }
+
     public PickMatroskaTrackViewModel(IFileHelper fileHelper, IWindowService windowService)
     {
         _fileHelper = fileHelper;
@@ -103,6 +106,22 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             .Concat(new[] { "zxx", "und", "mul", "mis" })
             .Distinct()
             .OrderBy(c => c, StringComparer.Ordinal)
+            .ToList();
+        // "code - name" options (ISO 639-2 + a few common subtitle codes not in the ISO list). Free
+        // entry in the AutoCompleteBox still allows any other code.
+        LanguageOptions = Iso639Dash2LanguageCode.List
+            .Where(l => !string.IsNullOrEmpty(l.ThreeLetterCode))
+            .Select(l => new LanguageOption(l.ThreeLetterCode, l.EnglishName))
+            .Concat(new[]
+            {
+                new LanguageOption("zxx", "No linguistic content"),
+                new LanguageOption("und", "Undetermined"),
+                new LanguageOption("mul", "Multiple languages"),
+                new LanguageOption("mis", "Uncoded"),
+            })
+            .GroupBy(o => o.Code)
+            .Select(g => g.First())
+            .OrderBy(o => o.Code, StringComparer.Ordinal)
             .ToList();
         _matroskaTracks = new List<MatroskaTrackInfo>();
         _fileName = string.Empty;
