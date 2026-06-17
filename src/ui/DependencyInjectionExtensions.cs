@@ -520,6 +520,7 @@ public static class DependencyInjectionExtensions
         collection.AddTransient<PickLayerFilterViewModel>();
         collection.AddTransient<PickLayerViewModel>();
         collection.AddTransient<PickMatroskaTrackViewModel>();
+        collection.AddTransient<TrackMetadataViewModel>();
         collection.AddTransient<PickMillisecondsViewModel>();
         collection.AddTransient<ForcedAlignerSetupViewModel>();
         collection.AddTransient<PickMp4TrackViewModel>();

@@ -28,10 +28,23 @@ public class PickMatroskaTrackWindow : Window
         var tracksView = MakeTracksView(vm);
         var subtitleView = MakeSubtitleView(vm);
 
+        // FCCD track CRUD (visible only in container mode): New / Import add tracks, Delete /
+        // Edit-metadata act on the selected track. Export and the legacy select stay available.
+        var buttonNew = UiUtil.MakeButton(Se.Language.General.New + "…", vm.NewTrackCommand)
+            .WithBindIsVisible(nameof(vm.IsContainerMode));
+        var buttonImport = UiUtil.MakeButton(Se.Language.General.Import + "…", vm.ImportTrackCommand)
+            .WithBindIsVisible(nameof(vm.IsContainerMode));
+        var buttonEdit = UiUtil.MakeButton(Se.Language.General.EditDotDotDot, vm.EditMetadataCommand)
+            .WithBindIsVisible(nameof(vm.IsContainerMode))
+            .WithBindEnabled(nameof(vm.IsTrackSelected));
+        var buttonDelete = UiUtil.MakeButton(Se.Language.General.Delete, vm.DeleteTrackCommand)
+            .WithBindIsVisible(nameof(vm.IsContainerMode))
+            .WithBindEnabled(nameof(vm.IsTrackSelected));
         var buttonExport = UiUtil.MakeButton(Se.Language.General.ExportDotDotDot, vm.ExportCommand);
-        var buttonOk = UiUtil.MakeButtonOk(vm.OkCommand);
+        var buttonOk = UiUtil.MakeButtonOk(vm.OkCommand)
+            .WithBindEnabled(nameof(vm.OkEnabled));
         var buttonCancel = UiUtil.MakeButtonCancel(vm.CancelCommand);
-        var panelButtons = UiUtil.MakeButtonBar(buttonExport, buttonOk, buttonCancel);
+        var panelButtons = UiUtil.MakeButtonBar(buttonNew, buttonImport, buttonEdit, buttonDelete, buttonExport, buttonOk, buttonCancel);
 
         var labelSubtitleCount = UiUtil.MakeLabel(new Binding(nameof(vm.SubtitleCountText)));
 
@@ -71,6 +84,10 @@ public class PickMatroskaTrackWindow : Window
             {
                 vm.SelectAndScrollToRow(0);
                 TableViewExtras.FocusRow(vm.TracksGrid);
+                if (vm.ShouldOpenInNewAction)
+                {
+                    vm.NewTrackCommand.Execute(null);
+                }
             }, DispatcherPriority.Input);
         };
     }

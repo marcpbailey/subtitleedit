@@ -22420,7 +22420,7 @@ public partial class MainViewModel :
                 try
                 {
                     result =
-                        await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(vm => { vm.Initialize(matroska, subtitleList, fileName); });
+                        await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(vm => { vm.Initialize(matroska, subtitleList, fileName, _containerDocument); });
                 }
                 finally
                 {
