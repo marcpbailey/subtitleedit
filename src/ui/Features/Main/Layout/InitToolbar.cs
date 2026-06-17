@@ -543,6 +543,33 @@ public static class InitToolbar
         }
         stackPanelRight.Children.Add(formatPropertiesButton);
 
+        // FCCD: container subtitle-track selector. Visible only for an open container document
+        // with more than one subtitle track; each item shows the per-track dirty indicator and
+        // a user selection routes through MainViewModel.OnContainerTrackSelected.
+        stackPanelRight.Children.Add(new TextBlock
+        {
+            Text = "Track",
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(5, 0, 3, 0),
+            [!Visual.IsVisibleProperty] = new Binding(nameof(vm.IsContainerTrackSelectorVisible)) { Source = vm },
+        });
+        var comboBoxContainerTrack = new ComboBox
+        {
+            Width = 200,
+            [AutomationProperties.NameProperty] = "Track",
+            [!ComboBox.ItemsSourceProperty] = new Binding(nameof(vm.ContainerTracks)),
+            [!ComboBox.SelectedItemProperty] = new Binding(nameof(vm.SelectedContainerTrack)),
+            [!Visual.IsVisibleProperty] = new Binding(nameof(vm.IsContainerTrackSelectorVisible)) { Source = vm },
+            DataContext = vm,
+            ItemTemplate = new FuncDataTemplate<object>((item, _) =>
+                new TextBlock
+                {
+                    [!TextBlock.TextProperty] = new Binding(nameof(ContainerTrackDisplay.Label)),
+                    Width = 170,
+                }, true),
+        };
+        stackPanelRight.Children.Add(comboBoxContainerTrack);
+
         // subtitle formats
         stackPanelRight.Children.Add(new TextBlock
         {
