@@ -74,11 +74,11 @@ public static class InitToolbar
 
         if (appearance.ToolbarShowFileNew)
         {
-            // FCCD: New Container (MKV). Reuses the New icon; the tooltip disambiguates it from
-            // File>New (standalone). Shortcut Option+Cmd+N is wired on the native menu item.
+            // FCCD: New Container (MKV). Distinct "new movie document" icon (NewMovie.png) so it is
+            // not confused with File>New (standalone). Shortcut Option+Cmd+N is on the native menu.
             stackPanelLeft.Children.Add(new Button
             {
-                Content = MakeImage("New"),
+                Content = MakeImage("NewMovie"),
                 Command = vm.CommandFileNewContainerCommand,
                 Background = Brushes.Transparent,
                 [AutomationProperties.NameProperty] = "New container",
