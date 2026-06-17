@@ -10,16 +10,22 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Nikse.SubtitleEdit.Containers;
 using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.ContainerFormats.Matroska;
 using Nikse.SubtitleEdit.Features.Shared;
+using Nikse.SubtitleEdit.Features.Shared.PickMatroskaTrack;
 using Nikse.SubtitleEdit.Logic.Config;
 
 namespace Nikse.SubtitleEdit.Features.Main;
 
 public partial class MainViewModel
 {
+    // Label for the toolbar selector's "New track…" shortcut entry.
+    private const string NewTrackEntryLabel = "New track…";
+
     // The container subtitle track currently shown in the editor (the active view), or null
     // on the standalone path / when an image (OCR) track is the current view.
     private ContainerTrackInfo? _activeContainerTrack;
@@ -87,6 +93,25 @@ public partial class MainViewModel
             return;
         }
 
+        if (display.IsNewTrackEntry)
+        {
+            // "New track…": restore the visible selection to the active track, then open the
+            // Track Picker pre-triggered into its New action.
+            EnsureContainerTrackSelector();
+            Dispatcher.UIThread.Post(async void () =>
+            {
+                try
+                {
+                    await OpenTrackPickerForNew();
+                }
+                catch (Exception ex)
+                {
+                    Se.LogError(ex);
+                }
+            });
+            return;
+        }
+
         if (display.Track == null || ReferenceEquals(display.Track, _activeContainerTrack))
         {
             return;
@@ -94,6 +119,50 @@ public partial class MainViewModel
 
         SyncActiveContainerTrackIfDirty();
         LoadContainerTrack(display.Track, closeVideo: false);
+    }
+
+    /// <summary>
+    /// Opens the Track Picker on the current container, pre-triggered into the New action (the
+    /// toolbar "New track…" shortcut). Re-opens the MKV read-only for the picker's existing-track
+    /// preview; staged adds are reflected in the selector when it closes.
+    /// </summary>
+    private async Task OpenTrackPickerForNew()
+    {
+        if (_containerDocument == null)
+        {
+            return;
+        }
+
+        var path = _containerDocument.FilePath;
+        if (!File.Exists(path))
+        {
+            return; // a not-yet-written New Container is handled by its own flow
+        }
+
+        var matroska = new MatroskaFile(path);
+        try
+        {
+            var subtitleList = matroska.GetTracks(true);
+            var result = await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(
+                vm => vm.Initialize(matroska, subtitleList, path, _containerDocument, openInNewAction: true));
+
+            if (result.OkPressed && result.SelectedMatroskaTrack != null)
+            {
+                var track = _containerDocument.SubtitleTracks
+                    .FirstOrDefault(t => t.TrackNumber == result.SelectedMatroskaTrack.TrackNumber);
+                if (track != null)
+                {
+                    SyncActiveContainerTrackIfDirty();
+                    LoadContainerTrack(track, closeVideo: false);
+                }
+            }
+
+            EnsureContainerTrackSelector();
+        }
+        finally
+        {
+            matroska.Dispose();
+        }
     }
 
     /// <summary>
@@ -145,6 +214,12 @@ public partial class MainViewModel
                 foreach (var t in current)
                 {
                     ContainerTracks.Add(new ContainerTrackDisplay(t));
+                }
+
+                // "New track…" shortcut: opens the Track Picker in its New action.
+                if (_containerDocument != null)
+                {
+                    ContainerTracks.Add(ContainerTrackDisplay.NewTrackEntry(NewTrackEntryLabel));
                 }
             }
 

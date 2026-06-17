@@ -224,6 +224,25 @@ public sealed class MkvContainerDocument : IContainerDocument
     }
 
     /// <inheritdoc/>
+    public void RemoveStagedTrack(ContainerTrackInfo track)
+    {
+        if (track == null) throw new ArgumentNullException(nameof(track));
+        EnsureNotDisposed();
+
+        _staged.RemoveAll(op => op.Track.TrackNumber == track.TrackNumber);
+        _buffers.Remove(track.TrackNumber);
+
+        if (track.IsAdded)
+        {
+            _subtitleTracks.RemoveAll(t => t.TrackNumber == track.TrackNumber);
+        }
+
+        track.IsAdded = false;
+        track.IsDirty = false;
+        track.IsDeleted = false;
+    }
+
+    /// <inheritdoc/>
     public IReadOnlyList<StagedTrackOperation> StagedOperations => _staged;
 
     // ── IContainerDocument: Persistence ──────────────────────────────────────

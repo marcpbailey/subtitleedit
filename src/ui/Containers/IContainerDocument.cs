@@ -253,6 +253,13 @@ public interface IContainerDocument : IDisposable
     void StageEditMetadata(ContainerTrackInfo track, string newLanguage, string newTitle);
 
     /// <summary>
+    /// Discards any staged operation for <paramref name="track"/>. If the track was a staged
+    /// addition (not yet in the container file) it is removed from the document entirely.
+    /// Used to cancel an add/delete/metadata edit before it is committed by Save.
+    /// </summary>
+    void RemoveStagedTrack(ContainerTrackInfo track);
+
+    /// <summary>
     /// Returns all pending staged operations, in the order they were staged.
     /// </summary>
     IReadOnlyList<StagedTrackOperation> StagedOperations { get; }

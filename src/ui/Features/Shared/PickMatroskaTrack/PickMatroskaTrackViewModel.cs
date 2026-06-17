@@ -5,6 +5,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Nikse.SubtitleEdit.Containers;
 using Nikse.SubtitleEdit.Core.BluRaySup;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.ContainerFormats.Matroska;
@@ -34,6 +35,13 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     [ObservableProperty] private ObservableCollection<MatroskaSubtitleCueDisplay> _rows;
     [ObservableProperty] private string _subtitleCountText;
 
+    // FCCD track CRUD: New/Import/Delete/Edit-metadata are available only when a container
+    // document was supplied (IsContainerMode). OkEnabled gates confirm so a container can never
+    // be left with zero tracks (the New Container flow opens with it false).
+    [ObservableProperty] private bool _isContainerMode;
+    [ObservableProperty] private bool _isTrackSelected;
+    [ObservableProperty] private bool _okEnabled = true;
+
     public Window? Window { get; set; }
     public TableView TracksGrid { get; set; }
     public MatroskaTrackInfo? SelectedMatroskaTrack { get; set; }
@@ -46,6 +54,11 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     private List<MatroskaTrackInfo> _matroskaTracks;
     private MatroskaFile? _matroskaFile;
     private string _fileName;
+    private IContainerDocument? _containerDocument;
+    private bool _openInNewAction;
+
+    /// <summary>When true, the window auto-invokes the New action once loaded.</summary>
+    public bool ShouldOpenInNewAction => _openInNewAction;
 
     // MatroskaFile is not thread-safe (single shared FileStream), so preview parsing must be
     // serialized. The token lets a newer selection discard a stale preview still queued behind it.
@@ -78,11 +91,15 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         _fileName = string.Empty;
     }
 
-    public void Initialize(MatroskaFile matroskaFile, List<MatroskaTrackInfo> matroskaTracks, string fileName)
+    public void Initialize(MatroskaFile? matroskaFile, List<MatroskaTrackInfo> matroskaTracks, string fileName,
+        IContainerDocument? containerDocument = null, bool openInNewAction = false)
     {
         _matroskaFile = matroskaFile;
         _matroskaTracks = matroskaTracks;
         _fileName = fileName;
+        _containerDocument = containerDocument;
+        _openInNewAction = openInNewAction;
+        IsContainerMode = containerDocument != null;
         WindowTitle = string.Format(Se.Language.File.PickMatroskaTrackX, fileName);
         foreach (var track in _matroskaTracks)
         {
@@ -95,9 +112,13 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
                 Language = track.Language,
                 Name = track.Name,
                 MatroskaTrackInfo = track,
+                ContainerTrack = containerDocument?.SubtitleTracks
+                    .FirstOrDefault(t => t.TrackNumber == track.TrackNumber),
             };
             Tracks.Add(display);
         }
+
+        UpdateOkEnabled();
     }
 
     private void Close()
@@ -301,6 +322,11 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     [RelayCommand]
     private void Ok()
     {
+        if (!OkEnabled)
+        {
+            return;
+        }
+
         SelectedMatroskaTrack = SelectedTrack?.MatroskaTrackInfo;
         OkPressed = true;
         Close();
@@ -310,6 +336,164 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     private void Cancel()
     {
         Close();
+    }
+
+    // ── FCCD track CRUD (container mode only) ────────────────────────────────────
+
+    [RelayCommand]
+    private async Task NewTrack()
+    {
+        if (_containerDocument == null || Window == null)
+        {
+            return;
+        }
+
+        var meta = await ShowMetadataDialog("New track", string.Empty, string.Empty);
+        if (meta == null)
+        {
+            return;
+        }
+
+        var subtitle = new Subtitle();
+        var format = new WebVTT();
+        var track = CreateAddedTrack(meta.Value.language, meta.Value.title);
+        _containerDocument.StageAdd(track, subtitle, format);
+        // Seed the working buffer so the new track can be opened/edited before the next save.
+        _containerDocument.SyncTrackBuffer(track, subtitle, format);
+        AddTrackRow(track);
+        UpdateOkEnabled();
+    }
+
+    [RelayCommand]
+    private async Task ImportTrack()
+    {
+        if (_containerDocument == null || Window == null)
+        {
+            return;
+        }
+
+        var file = await _fileHelper.PickOpenSubtitleFile(Window, "Import subtitle as a new track", includeVideoFiles: false);
+        if (string.IsNullOrEmpty(file))
+        {
+            return;
+        }
+
+        var subtitle = Subtitle.Parse(file);
+        if (subtitle == null || subtitle.Paragraphs.Count == 0)
+        {
+            await MessageBox.Show(Window, Se.Language.General.Error, "Could not read a subtitle from: " + file);
+            return;
+        }
+
+        var meta = await ShowMetadataDialog("Import track", string.Empty, Path.GetFileNameWithoutExtension(file));
+        if (meta == null)
+        {
+            return;
+        }
+
+        // WebVTT is the only MKV track codec today; the source is serialized through it on save.
+        var format = new WebVTT();
+        var track = CreateAddedTrack(meta.Value.language, meta.Value.title);
+        _containerDocument.StageAdd(track, subtitle, format);
+        _containerDocument.SyncTrackBuffer(track, subtitle, format);
+        AddTrackRow(track);
+        UpdateOkEnabled();
+    }
+
+    [RelayCommand]
+    private void DeleteTrack()
+    {
+        if (_containerDocument == null || SelectedTrack?.ContainerTrack == null)
+        {
+            return;
+        }
+
+        var track = SelectedTrack.ContainerTrack;
+        if (track.IsAdded)
+        {
+            _containerDocument.RemoveStagedTrack(track);
+        }
+        else
+        {
+            _containerDocument.StageDelete(track);
+        }
+
+        Tracks.Remove(SelectedTrack);
+        SelectedTrack = null;
+        IsTrackSelected = false;
+        UpdateOkEnabled();
+    }
+
+    [RelayCommand]
+    private async Task EditMetadata()
+    {
+        if (_containerDocument == null || SelectedTrack?.ContainerTrack == null)
+        {
+            return;
+        }
+
+        var track = SelectedTrack.ContainerTrack;
+        var meta = await ShowMetadataDialog("Edit track metadata", track.Language, track.Title);
+        if (meta == null)
+        {
+            return;
+        }
+
+        _containerDocument.StageEditMetadata(track, meta.Value.language, meta.Value.title);
+        SelectedTrack.Language = meta.Value.language;
+        SelectedTrack.Name = meta.Value.title;
+    }
+
+    private async Task<(string language, string title)?> ShowMetadataDialog(string windowTitle, string language, string title)
+    {
+        if (Window == null)
+        {
+            return null;
+        }
+
+        var result = await _windowService.ShowDialogAsync<TrackMetadataWindow, TrackMetadataViewModel>(
+            Window, vm => vm.Initialize(windowTitle, language, title));
+        if (!result.OkPressed)
+        {
+            return null;
+        }
+
+        return (result.Language, result.TrackName);
+    }
+
+    private ContainerTrackInfo CreateAddedTrack(string language, string title)
+    {
+        var trackNumber = _containerDocument!.SubtitleTracks
+            .Select(t => t.TrackNumber).DefaultIfEmpty(0).Max() + 1;
+        var subtitleStreamIndex = _containerDocument.SubtitleTracks.Count(t => !t.IsDeleted);
+        return new ContainerTrackInfo(trackNumber, subtitleStreamIndex, language, title, "S_TEXT/WEBVTT");
+    }
+
+    private void AddTrackRow(ContainerTrackInfo track)
+    {
+        Tracks.Add(new MatroskaTrackInfoDisplay
+        {
+            TrackNumber = track.TrackNumber,
+            Codec = track.CodecId,
+            Language = track.Language,
+            Name = track.Title,
+            ContainerTrack = track,
+            MatroskaTrackInfo = new MatroskaTrackInfo
+            {
+                TrackNumber = track.TrackNumber,
+                CodecId = track.CodecId,
+                Language = track.Language,
+                Name = track.Title,
+                IsSubtitle = true,
+            },
+        });
+    }
+
+    private void UpdateOkEnabled()
+    {
+        // In container mode confirm requires at least one track; otherwise (legacy picker) the
+        // OK button keeps its always-enabled behaviour.
+        OkEnabled = !IsContainerMode || Tracks.Count > 0;
     }
 
     internal void OnKeyDownHandler(object? sender, KeyEventArgs e)
@@ -328,6 +512,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
 
     internal void TracksGridSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
+        IsTrackSelected = SelectedTrack != null;
         _ = TrackChangedAsync();
     }
 
