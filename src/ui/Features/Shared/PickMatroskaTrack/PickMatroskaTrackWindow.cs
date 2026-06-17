@@ -1,9 +1,12 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Nikse.SubtitleEdit.Logic;
@@ -206,7 +209,12 @@ public class PickMatroskaTrackWindow : Window
                 var languageBox = new AutoCompleteBox
                 {
                     HorizontalAlignment = HorizontalAlignment.Stretch,
-                    Margin = new Thickness(2, 1),
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    Margin = new Thickness(0),
+                    Padding = new Thickness(0),
+                    BorderThickness = new Thickness(0),
+                    Background = Brushes.Transparent,
+                    MinHeight = 0,
                     ItemsSource = vm.LanguageOptions,
                     ValueMemberBinding = new Binding(nameof(LanguageOption.Code)),
                     FilterMode = AutoCompleteFilterMode.StartsWith,
@@ -222,6 +230,16 @@ public class PickMatroskaTrackWindow : Window
                         new Binding(nameof(MatroskaTrackInfoDisplay.IsSelectedRow)),
                     [!AutoCompleteBox.TextProperty] = new Binding(nameof(MatroskaTrackInfoDisplay.Language)) { Mode = BindingMode.TwoWay },
                 };
+                languageBox.Styles.Add(new Style(selector => selector.OfType<TextBox>())
+                {
+                    Setters =
+                    {
+                        new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(0)),
+                        new Setter(TemplatedControl.BackgroundProperty, Brushes.Transparent),
+                        new Setter(TemplatedControl.PaddingProperty, new Thickness(4, 0)),
+                        new Setter(Layoutable.MinHeightProperty, 0d),
+                    },
+                });
                 languageBox.GotFocus += (_, _) =>
                 {
                     isEditingCell = true;
