@@ -247,6 +247,8 @@ public class LanguageSettings
     public string ResetRules { get; set; }
     public string UseFrameMode { get; set; }
     public string TextBoxLimitNewLines { get; set; }
+    public string CreateCuesByTypingWhenTimelineRangeSelected { get; set; }
+    public string MpvVideoOutput { get; set; }
     public string MpvOpenGl { get; set; }
     public string MpvSoftwareRendering { get; set; }
     public string MpvWidRendering { get; set; }
@@ -586,6 +588,8 @@ public class LanguageSettings
         ResetRules = "Reset rules";
         UseFrameMode = "Use frame mode (hh.mm.ss.ff)";
         TextBoxLimitNewLines = "Limit number of lines in subtitle text box";
+    CreateCuesByTypingWhenTimelineRangeSelected = "Create cues by typing when a timeline range is selected";
+    MpvVideoOutput = "Video output  (mpv)";
         MpvOpenGl = "libmpv - OpenGL";
         MpvWidRendering = "libmpv - Native Window ID rendering";
         MpvSoftwareRendering = "libmpv - Software rendering (slow)";

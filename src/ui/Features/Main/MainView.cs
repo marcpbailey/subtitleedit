@@ -128,6 +128,9 @@ public class MainView : ViewBase
 
         AddHandler(KeyDownEvent, _vm.OnKeyDownHandler, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: false);
         AddHandler(KeyUpEvent, _vm.OnKeyUpHandler, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
+        // Timeline-typing cues: catch the resolved character when a waveform range is selected (see
+        // MainViewModel.OnTextInputHandler).
+        AddHandler(TextInputEvent, _vm.OnTextInputHandler, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: false);
 
         // Tunnelling, and handledEventsToo since controls like the waveform mark their presses handled:
         // needed to see that Alt was held for a mouse gesture and cancel the menu-bar activation that
