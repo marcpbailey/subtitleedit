@@ -12,4 +12,9 @@ public class SeContainers
     /// show the picker).
     /// </summary>
     public bool SkipTrackPicker { get; set; } = false;
+
+    /// <summary>
+    /// ISO 639-2 code applied to a newly created subtitle track (Track Picker → New). Defaults to "eng".
+    /// </summary>
+    public string DefaultLanguageForNewTracks { get; set; } = "eng";
 }
