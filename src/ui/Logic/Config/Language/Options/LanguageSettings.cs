@@ -277,6 +277,10 @@ public class LanguageSettings
     public string SaveAsAppendLanguageCode { get; set; }
     public string GridGoToSubtitleAndSetVideoPosition { get; set; }
     public string GridGoToNextLine { get; set; }
+    public string SubtitleTextBoxEnterKeyAction { get; set; }
+    public string SubtitleTextBoxEnterKeyActionHint { get; set; }
+    public string SubtitleTextBoxEnterActionAddLineBreak { get; set; }
+    public string SubtitleTextBoxEnterActionFocusGrid { get; set; }
     public string GridGoToSubtitleOnlyWaveformOnly { get; set; }
     public string GridGoToSubtitleAndPause { get; set; }
     public string GridGoToSubtitleAndPlay { get; set; }
@@ -615,6 +619,10 @@ public class LanguageSettings
         SaveAsAppendLanguageCode = "\"Save as\" append language code";
         GridGoToSubtitleAndSetVideoPosition = "Go to subtitle and set video position";
         GridGoToNextLine = "Go to next line";
+        SubtitleTextBoxEnterKeyAction = "Pressing Enter while editing a cue";
+        SubtitleTextBoxEnterKeyActionHint = "Shift+Return also adds a line break";
+        SubtitleTextBoxEnterActionAddLineBreak = "Adds a line break";
+        SubtitleTextBoxEnterActionFocusGrid = "Focuses on the list";
         GridGoToSubtitleOnlyWaveformOnly = "Go to subtitle only (waveform only)";
         GridGoToSubtitleAndPause = "Go to subtitle and pause";
         GridGoToSubtitleAndPlay = "Go to subtitle and play";
