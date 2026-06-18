@@ -108,21 +108,8 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             .OrderBy(c => c, StringComparer.Ordinal)
             .ToList();
         // "code - name" options (ISO 639-2 + a few common subtitle codes not in the ISO list). Free
-        // entry in the AutoCompleteBox still allows any other code.
-        LanguageOptions = Iso639Dash2LanguageCode.List
-            .Where(l => !string.IsNullOrEmpty(l.ThreeLetterCode))
-            .Select(l => new LanguageOption(l.ThreeLetterCode, l.EnglishName))
-            .Concat(new[]
-            {
-                new LanguageOption("zxx", "No linguistic content"),
-                new LanguageOption("und", "Undetermined"),
-                new LanguageOption("mul", "Multiple languages"),
-                new LanguageOption("mis", "Uncoded"),
-            })
-            .GroupBy(o => o.Code)
-            .Select(g => g.First())
-            .OrderBy(o => o.Code, StringComparer.Ordinal)
-            .ToList();
+        // entry in the AutoCompleteBox still allows any other code. Shared with the Containers settings.
+        LanguageOptions = LanguageOption.BuildList();
         _matroskaTracks = new List<MatroskaTrackInfo>();
         _fileName = string.Empty;
     }
@@ -470,9 +457,9 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             return;
         }
 
-        // A new track gets a sensible default language. The default-track flag is optional (zero or
-        // one), so a new track is NOT auto-marked default — the user opts in via the radio.
-        var track = CreateAddedTrack("eng", string.Empty);
+        // A new track gets the configured default language (Containers settings). The default-track flag
+        // is optional (zero or one), so a new track is NOT auto-marked default — the user opts in.
+        var track = CreateAddedTrack(NewTrackDefaultLanguage(), string.Empty);
         var row = AddTrackRow(track, isSessionNew: true, pending: new Subtitle(), format: new WebVTT());
         SelectRow(row);
     }
@@ -717,6 +704,12 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
                 _containerDocument.StageDelete(track);
             }
         }
+    }
+
+    private static string NewTrackDefaultLanguage()
+    {
+        var code = Se.Settings.Containers.DefaultLanguageForNewTracks;
+        return string.IsNullOrWhiteSpace(code) ? "eng" : code.Trim();
     }
 
     private ContainerTrackInfo CreateAddedTrack(string language, string title)

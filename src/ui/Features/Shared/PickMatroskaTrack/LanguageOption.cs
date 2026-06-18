@@ -1,3 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Nikse.SubtitleEdit.Core.Common;
+
 namespace Nikse.SubtitleEdit.Features.Shared.PickMatroskaTrack;
 
 /// <summary>
@@ -18,4 +23,26 @@ public sealed class LanguageOption
     }
 
     public override string ToString() => Code;
+
+    /// <summary>
+    /// The "code - name" options used by the Track Picker and the Containers settings: ISO 639-2 plus a
+    /// few common subtitle codes not in the ISO list (zxx/und/mul/mis), deduped by code, sorted by code.
+    /// </summary>
+    public static List<LanguageOption> BuildList()
+    {
+        return Iso639Dash2LanguageCode.List
+            .Where(l => !string.IsNullOrEmpty(l.ThreeLetterCode))
+            .Select(l => new LanguageOption(l.ThreeLetterCode, l.EnglishName))
+            .Concat(new[]
+            {
+                new LanguageOption("zxx", "No linguistic content"),
+                new LanguageOption("und", "Undetermined"),
+                new LanguageOption("mul", "Multiple languages"),
+                new LanguageOption("mis", "Uncoded"),
+            })
+            .GroupBy(o => o.Code)
+            .Select(g => g.First())
+            .OrderBy(o => o.Code, StringComparer.Ordinal)
+            .ToList();
+    }
 }

@@ -19,6 +19,7 @@ using Nikse.SubtitleEdit.Features.Main;
 using Nikse.SubtitleEdit.Features.Options.DoNotBreakAfterList;
 using Nikse.SubtitleEdit.Features.Options.Settings.MinGapCalculate;
 using Nikse.SubtitleEdit.Features.Options.Settings.SyntaxColorTooWideSettings;
+using Nikse.SubtitleEdit.Features.Shared.PickMatroskaTrack;
 using Nikse.SubtitleEdit.Features.Tools.BeautifyTimeCodes.Profile;
 using Nikse.SubtitleEdit.Features.Options.Settings.WaveformThemes;
 using Nikse.SubtitleEdit.Features.Options.Settings.WaveformToolbarItems;
@@ -165,6 +166,8 @@ public partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty] private ObservableCollection<string> _subtitleEnterKeyActionTypes;
     [ObservableProperty] private string _selectedSubtitleEnterKeyActionType;
+    [ObservableProperty] private List<LanguageOption> _containerLanguageOptions = LanguageOption.BuildList();
+    [ObservableProperty] private string _containerDefaultLanguageCode = "eng";
 
     [ObservableProperty] private ObservableCollection<string> _subtitleSingleClickActionTypes;
     [ObservableProperty] private string _selectedSubtitleSingleClickActionType;
@@ -785,6 +788,7 @@ public partial class SettingsViewModel : ObservableObject
         OpenLastFileOnStart = Se.Settings.File.OpenLastFileOnStart;
         AutoSave = general.AutoSave;
         SkipTrackPickerWhenOpeningContainer = Se.Settings.Containers.SkipTrackPicker;
+        ContainerDefaultLanguageCode = Se.Settings.Containers.DefaultLanguageForNewTracks;
         AutoBackupOn = general.AutoBackupOn;
         AutoBackupIntervalMinutes = general.AutoBackupIntervalMinutes;
         AutoBackupDeleteAfterDays = general.AutoBackupDeleteAfterDays;
@@ -1673,6 +1677,8 @@ public partial class SettingsViewModel : ObservableObject
         Se.Settings.File.OpenLastFileOnStart = OpenLastFileOnStart;
         general.AutoSave = AutoSave;
         Se.Settings.Containers.SkipTrackPicker = SkipTrackPickerWhenOpeningContainer;
+        Se.Settings.Containers.DefaultLanguageForNewTracks =
+            string.IsNullOrWhiteSpace(ContainerDefaultLanguageCode) ? "eng" : ContainerDefaultLanguageCode.Trim();
         general.AutoBackupOn = AutoBackupOn;
         general.AutoBackupIntervalMinutes = AutoBackupIntervalMinutes ?? general.AutoBackupIntervalMinutes;
         general.AutoBackupDeleteAfterDays = AutoBackupDeleteAfterDays ?? general.AutoBackupDeleteAfterDays;

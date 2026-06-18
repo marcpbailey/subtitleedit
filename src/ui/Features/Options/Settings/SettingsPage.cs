@@ -7,6 +7,7 @@ using Avalonia.Data;
 using Avalonia.Data.Converters;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Nikse.SubtitleEdit.Features.Shared.PickMatroskaTrack;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -927,6 +928,19 @@ public class SettingsPage : UserControl
         [
             MakeCheckboxSetting("Skip track picker when opening container documents",
                 nameof(_vm.SkipTrackPickerWhenOpeningContainer)),
+            new SettingsItem(Se.Language.Options.Settings.ContainersDefaultLanguageForNewTracks, () => new AutoCompleteBox
+            {
+                MinWidth = 200,
+                MaxWidth = 260,
+                DataContext = _vm,
+                FilterMode = AutoCompleteFilterMode.StartsWith,
+                MinimumPrefixLength = 0,
+                ItemsSource = _vm.ContainerLanguageOptions,
+                ValueMemberBinding = new Binding(nameof(LanguageOption.Code)),
+                ItemTemplate = new FuncDataTemplate<LanguageOption>((opt, _) =>
+                    new TextBlock { Text = opt?.Display ?? string.Empty, Margin = new Thickness(4, 2) }),
+                [!AutoCompleteBox.TextProperty] = new Binding(nameof(_vm.ContainerDefaultLanguageCode)) { Mode = BindingMode.TwoWay },
+            }),
         ]));
 
         sections.Add(new SettingsSection(Se.Language.Options.Settings.FilesAndLogs, IconNames.FileMultiple, "#5fa8e0",
