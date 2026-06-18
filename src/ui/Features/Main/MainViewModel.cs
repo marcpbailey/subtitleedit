@@ -13321,6 +13321,9 @@ public partial class MainViewModel :
             && _escapeRevertText != null
             && ReferenceEquals(SelectedSubtitle, _escapeRevertSubtitle))
         {
+            // Set the EDITOR text (not just the model): the text binding writes the editor's value back to
+            // the model when focus leaves, so reverting only the model would be overwritten on defocus.
+            EditTextBox.Text = _escapeRevertText;
             _escapeRevertSubtitle.Text = _escapeRevertText;
         }
 
