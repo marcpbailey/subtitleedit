@@ -13563,6 +13563,25 @@ public partial class MainViewModel :
         EditTextBox.CaretIndex = start + newline.Length;
     }
 
+    private void GoToNextCueFromEditor()
+    {
+        var idx = SelectedSubtitle != null ? Subtitles.IndexOf(SelectedSubtitle) : -1;
+        if (idx < 0)
+        {
+            return;
+        }
+
+        if (idx >= Subtitles.Count - 1)
+        {
+            InsertNewCueViaEnterKey(before: false);
+        }
+        else
+        {
+            SelectAndScrollToRow(idx + 1);
+            FocusEditTextBox();
+        }
+    }
+
     [RelayCommand]
     private void InsertLineAtEnd()
     {
@@ -27757,6 +27776,13 @@ public partial class MainViewModel :
                         {
                             keyEventArgs.Handled = true;
                             InsertNewCueViaEnterKey(before: false);
+                            return;
+                        }
+
+                        if (fieldAction == SubtitleTextBoxEnterKeyActionType.GoToNextLine.ToString())
+                        {
+                            keyEventArgs.Handled = true;
+                            GoToNextCueFromEditor();
                             return;
                         }
 
