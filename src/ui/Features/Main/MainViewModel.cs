@@ -13520,6 +13520,49 @@ public partial class MainViewModel :
         }
     }
 
+    private void InsertNewCueViaEnterKey(bool before)
+    {
+        if (SelectedSubtitle == null || Subtitles.Count == 0)
+        {
+            InsertLineAtEnd();
+        }
+        else if (before)
+        {
+            InsertLineBefore();
+        }
+        else
+        {
+            InsertLineAfter();
+        }
+
+        FocusEditTextBox();
+    }
+
+    private void InsertNewlineIntoEditor()
+    {
+        var text = EditTextBox.Text ?? string.Empty;
+        var start = EditTextBox.SelectionStart;
+        var len = EditTextBox.SelectionLength;
+        if (start < 0 || start > text.Length)
+        {
+            start = EditTextBox.CaretIndex;
+        }
+
+        if (start < 0 || start > text.Length)
+        {
+            start = text.Length;
+        }
+
+        if (len < 0 || start + len > text.Length)
+        {
+            len = 0;
+        }
+
+        const string newline = "\n";
+        EditTextBox.Text = text.Substring(0, start) + newline + text.Substring(start + len);
+        EditTextBox.CaretIndex = start + newline.Length;
+    }
+
     [RelayCommand]
     private void InsertLineAtEnd()
     {
@@ -27693,24 +27736,39 @@ public partial class MainViewModel :
                 if (_shortcutManager.TryGetSingleActiveKey(out var key))
                 {
                     if (EditTextBox.IsFocused && key == Key.Return &&
-                        keyEventArgs.KeyModifiers == KeyModifiers.None &&
-                        Se.Settings.General.SubtitleTextBoxEnterAction == SubtitleTextBoxEnterKeyActionType.FocusGrid.ToString())
+                        keyEventArgs.KeyModifiers == KeyModifiers.None)
                     {
-                        keyEventArgs.Handled = true;
-                        FocusSubtitleGrid();
-                        return;
-                    }
-
-                    if (EditTextBox.IsFocused && key == Key.Return &&
-                        keyEventArgs.KeyModifiers == KeyModifiers.None &&
-                        Se.Settings.General.SubtitleTextBoxLimitNewLines)
-                    {
-                        var newLineCount = EditTextBox.Text.SplitToLines().Count;
-                        if (newLineCount >= Se.Settings.General.MaxNumberOfLines)
+                        var fieldAction = Se.Settings.General.SubtitleTextBoxEnterAction;
+                        if (fieldAction == SubtitleTextBoxEnterKeyActionType.FocusGrid.ToString())
                         {
                             keyEventArgs.Handled = true;
+                            FocusSubtitleGrid();
                             return;
                         }
+
+                        if (fieldAction == SubtitleTextBoxEnterKeyActionType.InsertNewCueBefore.ToString())
+                        {
+                            keyEventArgs.Handled = true;
+                            InsertNewCueViaEnterKey(before: true);
+                            return;
+                        }
+
+                        if (fieldAction == SubtitleTextBoxEnterKeyActionType.InsertNewCueAfter.ToString())
+                        {
+                            keyEventArgs.Handled = true;
+                            InsertNewCueViaEnterKey(before: false);
+                            return;
+                        }
+
+                        keyEventArgs.Handled = true;
+                        if (!Se.Settings.General.SubtitleTextBoxLimitNewLines ||
+                            EditTextBox.Text.SplitToLines().Count < Se.Settings.General.MaxNumberOfLines)
+                        {
+                            InsertNewlineIntoEditor();
+                        }
+
+                        return;
+                    }
                     }
 
                     // Shift counts as "no modifier" here because Shift+<letter> is just typing an
