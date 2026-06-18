@@ -6,4 +6,5 @@ public enum SubtitleEnterKeyActionType
     GoToNextLine,
     InsertNewCueBefore,
     InsertNewCueAfter,
+    EditSelectedCue,
 }

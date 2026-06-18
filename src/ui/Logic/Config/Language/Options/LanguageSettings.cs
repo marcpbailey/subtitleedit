@@ -278,6 +278,7 @@ public class LanguageSettings
     public string GridGoToNextLine { get; set; }
     public string GridInsertNewCueBefore { get; set; }
     public string GridInsertNewCueAfter { get; set; }
+    public string GridEditSelectedCue { get; set; }
     public string GridGoToSubtitleOnlyWaveformOnly { get; set; }
     public string GridGoToSubtitleAndPause { get; set; }
     public string GridGoToSubtitleAndPlay { get; set; }
@@ -617,6 +618,7 @@ public class LanguageSettings
         GridGoToNextLine = "Go to next line";
         GridInsertNewCueBefore = "Insert a new cue before";
         GridInsertNewCueAfter = "Insert a new cue after";
+        GridEditSelectedCue = "Edit selected cue";
         GridGoToSubtitleOnlyWaveformOnly = "Go to subtitle only (waveform only)";
         GridGoToSubtitleAndPause = "Go to subtitle and pause";
         GridGoToSubtitleAndPlay = "Go to subtitle and play";

@@ -602,6 +602,7 @@ public partial class SettingsViewModel : ObservableObject
             Se.Language.Options.Settings.GridGoToNextLine,
             Se.Language.Options.Settings.GridInsertNewCueBefore,
             Se.Language.Options.Settings.GridInsertNewCueAfter,
+            Se.Language.Options.Settings.GridEditSelectedCue,
         ];
         SelectedSubtitleEnterKeyActionType = SubtitleEnterKeyActionTypes[0];
 
@@ -1487,6 +1488,7 @@ public partial class SettingsViewModel : ObservableObject
         { SubtitleEnterKeyActionType.GoToNextLine.ToString(), Se.Language.Options.Settings.GridGoToNextLine },
         { SubtitleEnterKeyActionType.InsertNewCueBefore.ToString(), Se.Language.Options.Settings.GridInsertNewCueBefore },
         { SubtitleEnterKeyActionType.InsertNewCueAfter.ToString(), Se.Language.Options.Settings.GridInsertNewCueAfter },
+        { SubtitleEnterKeyActionType.EditSelectedCue.ToString(), Se.Language.Options.Settings.GridEditSelectedCue },
     };
 
     private static Dictionary<string, string> KeyEnterTextToActionMap => ReverseTranslationMap(_keyEnterActionToTextMap);
