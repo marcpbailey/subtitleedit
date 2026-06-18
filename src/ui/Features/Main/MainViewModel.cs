@@ -27418,7 +27418,8 @@ public partial class MainViewModel :
 
     internal void OnTextInputHandler(object? sender, TextInputEventArgs e)
     {
-        if (string.IsNullOrEmpty(e.Text) ||
+        // Whitespace (spacebar) is intentionally ignored so it keeps its play/pause role on the waveform.
+        if (string.IsNullOrWhiteSpace(e.Text) ||
             !Se.Settings.General.CreateCuesByTypingWhenTimelineRangeSelected)
         {
             return;
@@ -27481,7 +27482,7 @@ public partial class MainViewModel :
             return true;
         }
 
-        return key is Key.Space or Key.OemPlus or Key.OemMinus or Key.OemComma or Key.OemPeriod or
+        return key is Key.OemPlus or Key.OemMinus or Key.OemComma or Key.OemPeriod or
             Key.OemQuestion or Key.OemSemicolon or Key.OemQuotes or Key.OemOpenBrackets or
             Key.OemCloseBrackets or Key.OemPipe or Key.OemTilde or Key.OemBackslash or Key.Add or
             Key.Subtract or Key.Multiply or Key.Divide or Key.Decimal;
