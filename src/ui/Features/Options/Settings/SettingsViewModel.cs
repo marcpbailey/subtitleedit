@@ -612,6 +612,7 @@ public partial class SettingsViewModel : ObservableObject
             Se.Language.Options.Settings.SubtitleTextBoxEnterActionFocusGrid,
             Se.Language.Options.Settings.GridInsertNewCueBefore,
             Se.Language.Options.Settings.GridInsertNewCueAfter,
+            Se.Language.Options.Settings.GridGoToNextLine,
         ];
         SelectedSubtitleTextBoxEnterKeyActionType = SubtitleTextBoxEnterKeyActionTypes[0];
 
@@ -1536,6 +1537,7 @@ public partial class SettingsViewModel : ObservableObject
         { SubtitleTextBoxEnterKeyActionType.FocusGrid.ToString(), Se.Language.Options.Settings.SubtitleTextBoxEnterActionFocusGrid },
         { SubtitleTextBoxEnterKeyActionType.InsertNewCueBefore.ToString(), Se.Language.Options.Settings.GridInsertNewCueBefore },
         { SubtitleTextBoxEnterKeyActionType.InsertNewCueAfter.ToString(), Se.Language.Options.Settings.GridInsertNewCueAfter },
+        { SubtitleTextBoxEnterKeyActionType.GoToNextLine.ToString(), Se.Language.Options.Settings.GridGoToNextLine },
     };
 
     private static Dictionary<string, string> TextBoxEnterTextToActionMap => _textBoxEnterActionToTextMap.ToDictionary(x => x.Value, x => x.Key);
