@@ -9,4 +9,5 @@ public enum SubtitleTextBoxEnterKeyActionType
     FocusGrid,
     InsertNewCueBefore,
     InsertNewCueAfter,
+    GoToNextLine,
 }

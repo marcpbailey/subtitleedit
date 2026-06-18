@@ -13291,6 +13291,27 @@ public partial class MainViewModel :
         FocusEditTextBox();
     }
 
+    // Field Enter action "Go to next line": move to the next cue and keep editing; on the last cue, create
+    // one (flagged so Escape-revert can delete it).
+    private void GoToNextCueFromEditor()
+    {
+        var idx = SelectedSubtitle != null ? Subtitles.IndexOf(SelectedSubtitle) : -1;
+        if (idx < 0)
+        {
+            return;
+        }
+
+        if (idx >= Subtitles.Count - 1)
+        {
+            InsertNewCueViaEnterKey(before: false);
+        }
+        else
+        {
+            SelectAndScrollToRow(idx + 1);
+            FocusEditTextBox();
+        }
+    }
+
     // Insert a newline at the caret in the cue editor. The editor suppresses plain Return's natural
     // newline (Shift+Return is the line-break gesture), so the "Adds a line break" action inserts it here.
     private void InsertNewlineIntoEditor()
@@ -27830,6 +27851,13 @@ public partial class MainViewModel :
                         {
                             keyEventArgs.Handled = true;
                             InsertNewCueViaEnterKey(before: false);
+                            return;
+                        }
+
+                        if (fieldAction == SubtitleTextBoxEnterKeyActionType.GoToNextLine.ToString())
+                        {
+                            keyEventArgs.Handled = true;
+                            GoToNextCueFromEditor();
                             return;
                         }
 
