@@ -223,6 +223,8 @@ public partial class MainViewModel :
     // text captured when the cue was selected/entered.
     private SubtitleLineViewModel? _escapeRevertSubtitle;
     private string? _escapeRevertText;
+    // Set by the timeline-typing path so the next selected-cue snapshot is its pre-keystroke (empty) state.
+    private bool _timelineTypingCueJustCreated;
     [ObservableProperty] private int? _selectedSubtitleIndex;
 
     [ObservableProperty] private string _editText;
@@ -13331,6 +13333,22 @@ public partial class MainViewModel :
         // text highlighted and the focus ambiguous after we move to the list — clear it before defocusing.
         EditTextBox.ClearSelection();
         FocusSubtitleGrid();
+    }
+
+    // Undo scope for "Pressing Escape ... reverts the cue text": capture the cue's text whenever the
+    // SELECTED cue changes (reliable, sync or async, for every entry path — click, Enter-on-list, and
+    // timeline-typing). For a cue created by typing over a timeline range, the "entered" state is empty
+    // (pre-keystroke), so the seeded character reverts away.
+    partial void OnSelectedSubtitleChanged(SubtitleLineViewModel? value)
+    {
+        if (value == null)
+        {
+            return;
+        }
+
+        _escapeRevertSubtitle = value;
+        _escapeRevertText = _timelineTypingCueJustCreated ? string.Empty : value.Text ?? string.Empty;
+        _timelineTypingCueJustCreated = false;
     }
 
     [RelayCommand]
@@ -27492,10 +27510,9 @@ public partial class MainViewModel :
         AudioVisualizerOnNewSelectionInsert(this, new ParagraphEventArgs(pending));
 
         // Undo scope: this cue's "entered" state is EMPTY (it did not exist before the keystroke), so
-        // Escape-revert removes the seeded character entirely. Pre-seed the snapshot for this cue so the
-        // editor's GotFocus handler (which fires from the focus below) does NOT capture the seeded text.
-        _escapeRevertSubtitle = pending;
-        _escapeRevertText = string.Empty;
+        // Escape-revert removes the seeded character entirely. The insert selects the new cue asynchronously;
+        // this flag makes the resulting OnSelectedSubtitleChanged snapshot its pre-keystroke (empty) state.
+        _timelineTypingCueJustCreated = true;
 
         // Always land focus in the new cue's editor with the caret after the seeded character.
         Dispatcher.UIThread.Post(() =>
@@ -30820,16 +30837,6 @@ public partial class MainViewModel :
             SelectedSubtitleIndex = 0;
         }
 
-        // Undo scope for "Pressing Escape ... reverts the cue text": capture the cue's text the moment the
-        // editor gains focus on a DIFFERENT cue. Held across focus/defocus on the SAME cue (re-focusing does
-        // not re-capture) until you move off to another cue. (The timeline-typing path pre-seeds this with an
-        // empty snapshot so its first character reverts away — see OnTextInputHandler.)
-        var focusedCue = SelectedSubtitle;
-        if (focusedCue != null && !ReferenceEquals(focusedCue, _escapeRevertSubtitle))
-        {
-            _escapeRevertSubtitle = focusedCue;
-            _escapeRevertText = focusedCue.Text;
-        }
     }
 
     /// <summary>
