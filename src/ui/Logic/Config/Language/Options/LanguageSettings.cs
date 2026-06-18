@@ -277,6 +277,8 @@ public class LanguageSettings
     public string SaveAsAppendLanguageCode { get; set; }
     public string GridGoToSubtitleAndSetVideoPosition { get; set; }
     public string GridGoToNextLine { get; set; }
+    public string GridInsertNewCueBefore { get; set; }
+    public string GridInsertNewCueAfter { get; set; }
     public string SubtitleTextBoxEnterKeyAction { get; set; }
     public string SubtitleTextBoxEnterKeyActionHint { get; set; }
     public string SubtitleTextBoxEnterActionAddLineBreak { get; set; }
@@ -287,6 +289,7 @@ public class LanguageSettings
     public string SubtitleTextBoxEscapeKeyAction { get; set; }
     public string SubtitleTextBoxEscapeActionSaveText { get; set; }
     public string SubtitleTextBoxEscapeActionRevertText { get; set; }
+    public string ContainersDefaultLanguageForNewTracks { get; set; }
     public string GridGoToSubtitleOnlyWaveformOnly { get; set; }
     public string GridGoToSubtitleAndPause { get; set; }
     public string GridGoToSubtitleAndPlay { get; set; }
@@ -636,6 +639,7 @@ public class LanguageSettings
         SubtitleTextBoxEscapeKeyAction = "Pressing Escape while editing a cue";
         SubtitleTextBoxEscapeActionSaveText = "Saves the cue text";
         SubtitleTextBoxEscapeActionRevertText = "Reverts the cue text";
+        ContainersDefaultLanguageForNewTracks = "Default language for new tracks";
         GridGoToSubtitleOnlyWaveformOnly = "Go to subtitle only (waveform only)";
         GridGoToSubtitleAndPause = "Go to subtitle and pause";
         GridGoToSubtitleAndPlay = "Go to subtitle and play";
