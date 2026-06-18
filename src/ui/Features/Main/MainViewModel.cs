@@ -27993,6 +27993,12 @@ public partial class MainViewModel :
                             _updateAudioVisualizer = true;
                         }
                     }
+                    else if (Se.Settings.General.SubtitleEnterKeyAction == SubtitleEnterKeyActionType.EditSelectedCue.ToString())
+                    {
+                        // "Edit selected cue" — focus the selected cue's text editor.
+                        keyEventArgs.Handled = true;
+                        FocusEditTextBox();
+                    }
                     else if (TryHandleEnterKeyInsertCue())
                     {
                         // "Insert a new cue before/after" — create the cue and focus its editor.
