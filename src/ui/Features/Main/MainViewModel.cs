@@ -13200,6 +13200,48 @@ public partial class MainViewModel :
         }
     }
 
+    // Enter-key cue creation (upstream feature): when the "Subtitle grid Enter-key action" setting is
+    // "Insert a new cue before/after", pressing Return — even while editing a cue's text — creates a new
+    // empty cue and moves focus into its editor (Shift+Return still inserts a line break). Returns true
+    // when the setting selected such an action and a cue was inserted, so the caller can mark the key handled.
+    private bool TryHandleEnterKeyInsertCue()
+    {
+        var action = Se.Settings.General.SubtitleEnterKeyAction;
+        if (action == SubtitleEnterKeyActionType.InsertNewCueBefore.ToString())
+        {
+            InsertNewCueViaEnterKey(before: true);
+            return true;
+        }
+
+        if (action == SubtitleEnterKeyActionType.InsertNewCueAfter.ToString())
+        {
+            InsertNewCueViaEnterKey(before: false);
+            return true;
+        }
+
+        return false;
+    }
+
+    private void InsertNewCueViaEnterKey(bool before)
+    {
+        if (SelectedSubtitle == null || Subtitles.Count == 0)
+        {
+            InsertLineAtEnd();
+        }
+        else if (before)
+        {
+            InsertLineBefore();
+        }
+        else
+        {
+            InsertLineAfter();
+        }
+
+        // The Return path ALWAYS lands focus in the new cue's editor (regardless of the
+        // GridFocusTextboxAfterInsertNew tool setting that InsertLine* honour) so the user can keep typing.
+        FocusEditTextBox();
+    }
+
     [RelayCommand]
     private void InsertLineAtEnd()
     {
@@ -27252,6 +27294,18 @@ public partial class MainViewModel :
 
                 if (_shortcutManager.TryGetSingleActiveKey(out var key))
                 {
+                    // Enter-key cue creation: with the "Insert a new cue before/after" grid Enter action,
+                    // a plain Return while editing a cue creates a NEW cue and focuses it (Shift+Return still
+                    // makes a line break because it falls through to the editor).
+                    // This precedes the max-lines gate below so cue creation is never blocked by it.
+                    if (EditTextBox.IsFocused && key == Key.Return &&
+                        keyEventArgs.KeyModifiers == KeyModifiers.None &&
+                        TryHandleEnterKeyInsertCue())
+                    {
+                        keyEventArgs.Handled = true;
+                        return;
+                    }
+
                     if (EditTextBox.IsFocused && key == Key.Return &&
                         keyEventArgs.KeyModifiers == KeyModifiers.None &&
                         Se.Settings.General.SubtitleTextBoxLimitNewLines)
@@ -27402,6 +27456,11 @@ public partial class MainViewModel :
 
                             _updateAudioVisualizer = true;
                         }
+                    }
+                    else if (TryHandleEnterKeyInsertCue())
+                    {
+                        // "Insert a new cue before/after" — create the cue and focus its editor.
+                        keyEventArgs.Handled = true;
                     }
 
                     return;
