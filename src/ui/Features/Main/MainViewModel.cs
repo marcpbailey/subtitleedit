@@ -13324,6 +13324,9 @@ public partial class MainViewModel :
             _escapeRevertSubtitle.Text = _escapeRevertText;
         }
 
+        // The editor keeps its selection on lost focus (ClearSelectionOnLostFocus = false), which leaves the
+        // text highlighted and the focus ambiguous after we move to the list — clear it before defocusing.
+        EditTextBox.ClearSelection();
         FocusSubtitleGrid();
     }
 
@@ -28495,11 +28498,6 @@ public partial class MainViewModel :
             EditTextBox.CaretIndex = 0;
             EditTextBoxOriginal.CaretIndex = 0;
         }
-
-        // Snapshot the cue's text as the undo scope for "Pressing Escape ... reverts the cue text".
-        _escapeRevertSubtitle = item;
-        _escapeRevertText = item.Text;
-
         MakeSubtitleTextInfo(item.Text, item);
         MakeSubtitleTextInfoOriginal(item.OriginalText, item);
         _updateAudioVisualizer = true;
@@ -30810,6 +30808,17 @@ public partial class MainViewModel :
             Subtitles.Add(newSubtitle);
             SelectedSubtitle = newSubtitle;
             SelectedSubtitleIndex = 0;
+        }
+
+        // Undo scope for "Pressing Escape ... reverts the cue text": capture the cue's text the moment the
+        // editor gains focus on a DIFFERENT cue. Held across focus/defocus on the SAME cue (re-focusing does
+        // not re-capture) until you move off to another cue. (The timeline-typing path pre-seeds this with an
+        // empty snapshot so its first character reverts away — see OnTextInputHandler.)
+        var focusedCue = SelectedSubtitle;
+        if (focusedCue != null && !ReferenceEquals(focusedCue, _escapeRevertSubtitle))
+        {
+            _escapeRevertSubtitle = focusedCue;
+            _escapeRevertText = focusedCue.Text;
         }
     }
 
