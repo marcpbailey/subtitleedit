@@ -27488,6 +27488,13 @@ public partial class MainViewModel :
         audioVisualizer.InvalidateVisual();
         AudioVisualizerOnNewSelectionInsert(this, new ParagraphEventArgs(pending));
 
+        // Undo scope: this cue's "entered" state is EMPTY (it did not exist before the keystroke), so
+        // Escape-revert removes the seeded character entirely. Pre-seed the snapshot for this cue so the
+        // editor's GotFocus handler (which fires from the focus below) does NOT capture the seeded text.
+        _escapeRevertSubtitle = pending;
+        _escapeRevertText = string.Empty;
+
+        // Always land focus in the new cue's editor with the caret after the seeded character.
         Dispatcher.UIThread.Post(() =>
         {
             EditTextBox.Focus();
