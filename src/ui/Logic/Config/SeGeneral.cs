@@ -68,6 +68,7 @@ public class SeGeneral
     public string DefaultEncoding { get; set; }
     public string SubtitleEnterKeyAction { get; set; }
     public string SubtitleTextBoxEnterAction { get; set; }
+    public string SubtitleTextBoxEscapeAction { get; set; }
     public string SubtitleSingleClickAction { get; set; }
     public string SubtitleDoubleClickAction { get; set; }
     public bool SubtitleGridCenterSelectedRow { get; set; }
@@ -237,6 +238,7 @@ public class SeGeneral
         DefaultEncoding = TextEncoding.Utf8WithBom;
         SubtitleEnterKeyAction = nameof(SubtitleEnterKeyActionType.GoToSubtitleAndSetVideoPosition);
         SubtitleTextBoxEnterAction = nameof(SubtitleTextBoxEnterKeyActionType.AddLineBreak);
+        SubtitleTextBoxEscapeAction = nameof(SubtitleTextBoxEscapeKeyActionType.SaveText);
         SubtitleSingleClickAction = nameof(SubtitleSingleClickActionType.None);
         SubtitleDoubleClickAction = nameof(SubtitleDoubleClickActionType.GoToSubtitleAndPause);
         SubtitleGridCenterSelectedRow = false;

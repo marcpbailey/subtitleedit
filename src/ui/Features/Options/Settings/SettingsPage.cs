@@ -317,6 +317,16 @@ public class SettingsPage : UserControl
                     Mode = BindingMode.TwoWay,
                 }
             }),
+            new SettingsItem(Se.Language.Options.Settings.SubtitleTextBoxEscapeKeyAction, () => new ComboBox
+            {
+                MinWidth = 200,
+                DataContext = _vm,
+                [!ItemsControl.ItemsSourceProperty] = new Binding(nameof(_vm.SubtitleTextBoxEscapeKeyActionTypes)),
+                [!SelectingItemsControl.SelectedItemProperty] = new Binding(nameof(_vm.SelectedSubtitleTextBoxEscapeKeyActionType))
+                {
+                    Mode = BindingMode.TwoWay,
+                }
+            }),
             new SettingsItem(Se.Language.Options.Settings.SubtitleSingleClickAction, () => new ComboBox
             {
                 MinWidth = 200,

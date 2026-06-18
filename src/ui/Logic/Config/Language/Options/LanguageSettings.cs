@@ -284,6 +284,9 @@ public class LanguageSettings
     public string SubtitleTextBoxEnterKeyActionHint { get; set; }
     public string SubtitleTextBoxEnterActionAddLineBreak { get; set; }
     public string SubtitleTextBoxEnterActionFocusGrid { get; set; }
+    public string SubtitleTextBoxEscapeKeyAction { get; set; }
+    public string SubtitleTextBoxEscapeActionSaveText { get; set; }
+    public string SubtitleTextBoxEscapeActionRevertText { get; set; }
     public string GridGoToSubtitleOnlyWaveformOnly { get; set; }
     public string GridGoToSubtitleAndPause { get; set; }
     public string GridGoToSubtitleAndPlay { get; set; }
@@ -629,6 +632,9 @@ public class LanguageSettings
         SubtitleTextBoxEnterKeyActionHint = "Shift+Return also adds a line break";
         SubtitleTextBoxEnterActionAddLineBreak = "Adds a line break";
         SubtitleTextBoxEnterActionFocusGrid = "Focuses on the list";
+        SubtitleTextBoxEscapeKeyAction = "Pressing Escape while editing a cue";
+        SubtitleTextBoxEscapeActionSaveText = "Saves the cue text";
+        SubtitleTextBoxEscapeActionRevertText = "Reverts the cue text";
         GridGoToSubtitleOnlyWaveformOnly = "Go to subtitle only (waveform only)";
         GridGoToSubtitleAndPause = "Go to subtitle and pause";
         GridGoToSubtitleAndPlay = "Go to subtitle and play";

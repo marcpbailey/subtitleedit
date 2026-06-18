@@ -219,6 +219,10 @@ public partial class MainViewModel :
     [ObservableProperty] private ObservableCollection<SubtitleLineViewModel> _subtitles;
     [ObservableProperty] private SubtitleLineViewModel? _selectedSubtitle;
     private List<SubtitleLineViewModel>? _selectedSubtitles;
+    // Undo scope for "Pressing Escape while editing a cue → reverts the cue text": the cue and its
+    // text captured when the cue was selected/entered.
+    private SubtitleLineViewModel? _escapeRevertSubtitle;
+    private string? _escapeRevertText;
     [ObservableProperty] private int? _selectedSubtitleIndex;
 
     [ObservableProperty] private string _editText;
@@ -13279,6 +13283,48 @@ public partial class MainViewModel :
         // The Return path ALWAYS lands focus in the new cue's editor (regardless of the
         // GridFocusTextboxAfterInsertNew tool setting that InsertLine* honour) so the user can keep typing.
         FocusEditTextBox();
+    }
+
+    // Insert a newline at the caret in the cue editor. The editor suppresses plain Return's natural
+    // newline (Shift+Return is the line-break gesture), so the "Adds a line break" action inserts it here.
+    private void InsertNewlineIntoEditor()
+    {
+        var text = EditTextBox.Text ?? string.Empty;
+        var start = EditTextBox.SelectionStart;
+        var len = EditTextBox.SelectionLength;
+        if (start < 0 || start > text.Length)
+        {
+            start = EditTextBox.CaretIndex;
+        }
+
+        if (start < 0 || start > text.Length)
+        {
+            start = text.Length;
+        }
+
+        if (len < 0 || start + len > text.Length)
+        {
+            len = 0;
+        }
+
+        const string newline = "\n";
+        EditTextBox.Text = text.Substring(0, start) + newline + text.Substring(start + len);
+        EditTextBox.CaretIndex = start + newline.Length;
+    }
+
+    // Escape in the cue editor: optionally revert the cue text to its value when the cue was entered
+    // (per the "Pressing Escape when editing a cue" setting), then defocus back to the list.
+    private void HandleEditorEscape()
+    {
+        if (Se.Settings.General.SubtitleTextBoxEscapeAction == SubtitleTextBoxEscapeKeyActionType.RevertText.ToString()
+            && _escapeRevertSubtitle != null
+            && _escapeRevertText != null
+            && ReferenceEquals(SelectedSubtitle, _escapeRevertSubtitle))
+        {
+            _escapeRevertSubtitle.Text = _escapeRevertText;
+        }
+
+        FocusSubtitleGrid();
     }
 
     [RelayCommand]
@@ -27674,37 +27720,53 @@ public partial class MainViewModel :
 
                 if (_shortcutManager.TryGetSingleActiveKey(out var key))
                 {
-                    // Editor Enter action (Feature A, field side): "Focuses on the list" moves focus to the
-                    // subtitle grid (where the list Enter-key action then applies); "Adds a line break" falls
-                    // through to the editor's normal newline. Shift+Return always adds a line break.
+                    // Editor Enter action (Feature A, field side). Plain Return is fully governed here; the
+                    // editor's natural newline is suppressed (Shift+Return is the line-break gesture), so each
+                    // case is handled explicitly. Shift+Return skips this and inserts a normal line break.
                     if (EditTextBox.IsFocused && key == Key.Return &&
-                        keyEventArgs.KeyModifiers == KeyModifiers.None &&
-                        Se.Settings.General.SubtitleTextBoxEnterAction == SubtitleTextBoxEnterKeyActionType.FocusGrid.ToString())
+                        keyEventArgs.KeyModifiers == KeyModifiers.None)
                     {
+                        var fieldAction = Se.Settings.General.SubtitleTextBoxEnterAction;
+                        if (fieldAction == SubtitleTextBoxEnterKeyActionType.FocusGrid.ToString())
+                        {
+                            keyEventArgs.Handled = true;
+                            FocusSubtitleGrid();
+                            return;
+                        }
+
+                        if (fieldAction == SubtitleTextBoxEnterKeyActionType.InsertNewCueBefore.ToString())
+                        {
+                            keyEventArgs.Handled = true;
+                            InsertNewCueViaEnterKey(before: true);
+                            return;
+                        }
+
+                        if (fieldAction == SubtitleTextBoxEnterKeyActionType.InsertNewCueAfter.ToString())
+                        {
+                            keyEventArgs.Handled = true;
+                            InsertNewCueViaEnterKey(before: false);
+                            return;
+                        }
+
+                        // AddLineBreak (default): insert a newline ourselves (respecting the max-lines limit).
                         keyEventArgs.Handled = true;
-                        FocusSubtitleGrid();
+                        if (!Se.Settings.General.SubtitleTextBoxLimitNewLines ||
+                            EditTextBox.Text.SplitToLines().Count < Se.Settings.General.MaxNumberOfLines)
+                        {
+                            InsertNewlineIntoEditor();
+                        }
+
                         return;
                     }
 
-                    // Escape defocuses the cue editor back to the selected row in the list.
+                    // Escape defocuses the cue editor back to the selected row in the list (and may revert the
+                    // cue's text, per the "Pressing Escape when editing a cue" setting).
                     if (EditTextBox.IsFocused && key == Key.Escape &&
                         keyEventArgs.KeyModifiers == KeyModifiers.None)
                     {
                         keyEventArgs.Handled = true;
-                        FocusSubtitleGrid();
+                        HandleEditorEscape();
                         return;
-                    }
-
-                    if (EditTextBox.IsFocused && key == Key.Return &&
-                        keyEventArgs.KeyModifiers == KeyModifiers.None &&
-                        Se.Settings.General.SubtitleTextBoxLimitNewLines)
-                    {
-                        var newLineCount = EditTextBox.Text.SplitToLines().Count;
-                        if (newLineCount >= Se.Settings.General.MaxNumberOfLines)
-                        {
-                            keyEventArgs.Handled = true;
-                            return;
-                        }
                     }
 
                     // Shift counts as "no modifier" here because Shift+<letter> is just typing an
@@ -28433,6 +28495,10 @@ public partial class MainViewModel :
             EditTextBox.CaretIndex = 0;
             EditTextBoxOriginal.CaretIndex = 0;
         }
+
+        // Snapshot the cue's text as the undo scope for "Pressing Escape ... reverts the cue text".
+        _escapeRevertSubtitle = item;
+        _escapeRevertText = item.Text;
 
         MakeSubtitleTextInfo(item.Text, item);
         MakeSubtitleTextInfoOriginal(item.OriginalText, item);

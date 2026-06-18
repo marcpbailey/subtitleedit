@@ -7,4 +7,6 @@ public enum SubtitleTextBoxEnterKeyActionType
 {
     AddLineBreak,
     FocusGrid,
+    InsertNewCueBefore,
+    InsertNewCueAfter,
 }

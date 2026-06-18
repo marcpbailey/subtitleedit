@@ -168,6 +168,8 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _selectedSubtitleEnterKeyActionType;
     [ObservableProperty] private ObservableCollection<string> _subtitleTextBoxEnterKeyActionTypes;
     [ObservableProperty] private string _selectedSubtitleTextBoxEnterKeyActionType;
+    [ObservableProperty] private ObservableCollection<string> _subtitleTextBoxEscapeKeyActionTypes;
+    [ObservableProperty] private string _selectedSubtitleTextBoxEscapeKeyActionType;
 
     [ObservableProperty] private ObservableCollection<string> _subtitleSingleClickActionTypes;
     [ObservableProperty] private string _selectedSubtitleSingleClickActionType;
@@ -613,8 +615,17 @@ public partial class SettingsViewModel : ObservableObject
         [
             Se.Language.Options.Settings.SubtitleTextBoxEnterActionAddLineBreak,
             Se.Language.Options.Settings.SubtitleTextBoxEnterActionFocusGrid,
+            Se.Language.Options.Settings.GridInsertNewCueBefore,
+            Se.Language.Options.Settings.GridInsertNewCueAfter,
         ];
         SelectedSubtitleTextBoxEnterKeyActionType = SubtitleTextBoxEnterKeyActionTypes[0];
+
+        SubtitleTextBoxEscapeKeyActionTypes =
+        [
+            Se.Language.Options.Settings.SubtitleTextBoxEscapeActionSaveText,
+            Se.Language.Options.Settings.SubtitleTextBoxEscapeActionRevertText,
+        ];
+        SelectedSubtitleTextBoxEscapeKeyActionType = SubtitleTextBoxEscapeKeyActionTypes[0];
 
         SubtitleSingleClickActionTypes =
         [
@@ -804,6 +815,7 @@ public partial class SettingsViewModel : ObservableObject
         DefaultEncoding = Encodings.FirstOrDefault(e => e.DisplayName == general.DefaultEncoding) ?? Encodings.First();
         SelectedSubtitleEnterKeyActionType = MapFromSelectedSubtitleEnterKeyAction(Se.Settings.General.SubtitleEnterKeyAction);
         SelectedSubtitleTextBoxEnterKeyActionType = MapFromSelectedSubtitleTextBoxEnterAction(Se.Settings.General.SubtitleTextBoxEnterAction);
+        SelectedSubtitleTextBoxEscapeKeyActionType = MapFromSelectedSubtitleTextBoxEscapeAction(Se.Settings.General.SubtitleTextBoxEscapeAction);
         SelectedSubtitleSingleClickActionType = MapFromSelectedSubtitleSingleClickAction(Se.Settings.General.SubtitleSingleClickAction);
         SelectedSubtitleDoubleClickActionType = MapFromSelectedSubtitleDoubleClickAction(Se.Settings.General.SubtitleDoubleClickAction);
         SubtitleGridCenterSelectedRow = Se.Settings.General.SubtitleGridCenterSelectedRow;
@@ -1538,7 +1550,42 @@ public partial class SettingsViewModel : ObservableObject
     {
         { SubtitleTextBoxEnterKeyActionType.AddLineBreak.ToString(), Se.Language.Options.Settings.SubtitleTextBoxEnterActionAddLineBreak },
         { SubtitleTextBoxEnterKeyActionType.FocusGrid.ToString(), Se.Language.Options.Settings.SubtitleTextBoxEnterActionFocusGrid },
+        { SubtitleTextBoxEnterKeyActionType.InsertNewCueBefore.ToString(), Se.Language.Options.Settings.GridInsertNewCueBefore },
+        { SubtitleTextBoxEnterKeyActionType.InsertNewCueAfter.ToString(), Se.Language.Options.Settings.GridInsertNewCueAfter },
     };
+
+    private static readonly Dictionary<string, string> _textBoxEscapeActionToTextMap = BuildTextBoxEscapeActionToTextMap();
+
+    private static Dictionary<string, string> BuildTextBoxEscapeActionToTextMap() => new Dictionary<string, string>
+    {
+        { SubtitleTextBoxEscapeKeyActionType.SaveText.ToString(), Se.Language.Options.Settings.SubtitleTextBoxEscapeActionSaveText },
+        { SubtitleTextBoxEscapeKeyActionType.RevertText.ToString(), Se.Language.Options.Settings.SubtitleTextBoxEscapeActionRevertText },
+    };
+
+    private static Dictionary<string, string> TextBoxEscapeTextToActionMap => _textBoxEscapeActionToTextMap.ToDictionary(x => x.Value, x => x.Key);
+
+    private static string MapFromSelectedSubtitleTextBoxEscapeAction(string action)
+    {
+        var fallback = _textBoxEscapeActionToTextMap[SubtitleTextBoxEscapeKeyActionType.SaveText.ToString()];
+        if (string.IsNullOrEmpty(action))
+        {
+            return fallback;
+        }
+
+        return _textBoxEscapeActionToTextMap.TryGetValue(action, out var text) ? text : fallback;
+    }
+
+    public static string MapToSelectedSubtitleTextBoxEscapeAction(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return SubtitleTextBoxEscapeKeyActionType.SaveText.ToString();
+        }
+
+        return TextBoxEscapeTextToActionMap.TryGetValue(text, out var action)
+            ? action
+            : SubtitleTextBoxEscapeKeyActionType.SaveText.ToString();
+    }
 
     private static Dictionary<string, string> TextBoxEnterTextToActionMap => _textBoxEnterActionToTextMap.ToDictionary(x => x.Value, x => x.Key);
 
@@ -1729,6 +1776,7 @@ public partial class SettingsViewModel : ObservableObject
         general.DefaultEncoding = DefaultEncoding?.DisplayName ?? Encodings.First().DisplayName;
         general.SubtitleEnterKeyAction = MapToSelectedSubtitleEnterKeyAction(SelectedSubtitleEnterKeyActionType);
         general.SubtitleTextBoxEnterAction = MapToSelectedSubtitleTextBoxEnterAction(SelectedSubtitleTextBoxEnterKeyActionType);
+        general.SubtitleTextBoxEscapeAction = MapToSelectedSubtitleTextBoxEscapeAction(SelectedSubtitleTextBoxEscapeKeyActionType);
         general.SubtitleSingleClickAction = MapToSelectedSubtitleSingleClickAction(SelectedSubtitleSingleClickActionType);
         general.SubtitleDoubleClickAction = MapToSelectedSubtitleDoubleClickAction(SelectedSubtitleDoubleClickActionType);
         general.SubtitleGridCenterSelectedRow = SubtitleGridCenterSelectedRow;
