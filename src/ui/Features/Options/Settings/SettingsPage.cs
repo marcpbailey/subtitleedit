@@ -306,6 +306,17 @@ public class SettingsPage : UserControl
                     Mode = BindingMode.TwoWay,
                 }
             }),
+            new SettingsItem(Se.Language.Options.Settings.SubtitleTextBoxEnterKeyAction, () => new ComboBox
+            {
+                MinWidth = 200,
+                DataContext = _vm,
+                [ToolTip.TipProperty] = Se.Language.Options.Settings.SubtitleTextBoxEnterKeyActionHint,
+                [!ItemsControl.ItemsSourceProperty] = new Binding(nameof(_vm.SubtitleTextBoxEnterKeyActionTypes)),
+                [!SelectingItemsControl.SelectedItemProperty] = new Binding(nameof(_vm.SelectedSubtitleTextBoxEnterKeyActionType))
+                {
+                    Mode = BindingMode.TwoWay,
+                }
+            }),
             new SettingsItem(Se.Language.Options.Settings.SubtitleSingleClickAction, () => new ComboBox
             {
                 MinWidth = 200,

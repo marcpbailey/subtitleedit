@@ -27673,15 +27673,24 @@ public partial class MainViewModel :
 
                 if (_shortcutManager.TryGetSingleActiveKey(out var key))
                 {
-                    // Enter-key cue creation: with the "Insert a new cue before/after" grid Enter action,
-                    // a plain Return while editing a cue creates a NEW cue and focuses it (Shift+Return still
-                    // makes a line break because it falls through to the editor).
-                    // This precedes the max-lines gate below so cue creation is never blocked by it.
+                    // Editor Enter action (Feature A, field side): "Focuses on the list" moves focus to the
+                    // subtitle grid (where the list Enter-key action then applies); "Adds a line break" falls
+                    // through to the editor's normal newline. Shift+Return always adds a line break.
                     if (EditTextBox.IsFocused && key == Key.Return &&
                         keyEventArgs.KeyModifiers == KeyModifiers.None &&
-                        TryHandleEnterKeyInsertCue())
+                        Se.Settings.General.SubtitleTextBoxEnterAction == SubtitleTextBoxEnterKeyActionType.FocusGrid.ToString())
                     {
                         keyEventArgs.Handled = true;
+                        FocusSubtitleGrid();
+                        return;
+                    }
+
+                    // Escape defocuses the cue editor back to the selected row in the list.
+                    if (EditTextBox.IsFocused && key == Key.Escape &&
+                        keyEventArgs.KeyModifiers == KeyModifiers.None)
+                    {
+                        keyEventArgs.Handled = true;
+                        FocusSubtitleGrid();
                         return;
                     }
 
