@@ -27254,6 +27254,15 @@ public partial class MainViewModel :
                 {
                     if (EditTextBox.IsFocused && key == Key.Return &&
                         keyEventArgs.KeyModifiers == KeyModifiers.None &&
+                        Se.Settings.General.SubtitleTextBoxEnterAction == SubtitleTextBoxEnterKeyActionType.FocusGrid.ToString())
+                    {
+                        keyEventArgs.Handled = true;
+                        FocusSubtitleGrid();
+                        return;
+                    }
+
+                    if (EditTextBox.IsFocused && key == Key.Return &&
+                        keyEventArgs.KeyModifiers == KeyModifiers.None &&
                         Se.Settings.General.SubtitleTextBoxLimitNewLines)
                     {
                         var newLineCount = EditTextBox.Text.SplitToLines().Count;
