@@ -223,8 +223,10 @@ public partial class MainViewModel :
     // text captured when the cue was selected/entered.
     private SubtitleLineViewModel? _escapeRevertSubtitle;
     private string? _escapeRevertText;
-    // Set by the timeline-typing path so the next selected-cue snapshot is its pre-keystroke (empty) state.
-    private bool _timelineTypingCueJustCreated;
+    private bool _escapeRevertIsNewCue;
+    // Set by the Enter-insert and timeline-typing paths so the next selected-cue snapshot is marked as a
+    // newly-originated cue (Escape-revert deletes it rather than reverting its text).
+    private bool _newCueJustCreated;
     [ObservableProperty] private int? _selectedSubtitleIndex;
 
     [ObservableProperty] private string _editText;
@@ -13269,6 +13271,8 @@ public partial class MainViewModel :
 
     private void InsertNewCueViaEnterKey(bool before)
     {
+        // This cue originated by pressing Enter; flag it so Escape-revert deletes it (it did not exist before).
+        _newCueJustCreated = true;
         if (SelectedSubtitle == null || Subtitles.Count == 0)
         {
             InsertLineAtEnd();
@@ -13314,19 +13318,26 @@ public partial class MainViewModel :
         EditTextBox.CaretIndex = start + newline.Length;
     }
 
-    // Escape in the cue editor: optionally revert the cue text to its value when the cue was entered
-    // (per the "Pressing Escape when editing a cue" setting), then defocus back to the list.
+    // Escape in the cue editor: with "Reverts the cue text", undo back to the state when the cue was
+    // entered — for a cue that ORIGINATED this session (Enter / timeline) that means deleting it (it did
+    // not exist before); for a pre-existing cue it restores the text. Either way, defocus back to the list.
     private void HandleEditorEscape()
     {
-        if (Se.Settings.General.SubtitleTextBoxEscapeAction == SubtitleTextBoxEscapeKeyActionType.RevertText.ToString()
-            && _escapeRevertSubtitle != null
-            && _escapeRevertText != null
-            && ReferenceEquals(SelectedSubtitle, _escapeRevertSubtitle))
+        var revert = Se.Settings.General.SubtitleTextBoxEscapeAction == SubtitleTextBoxEscapeKeyActionType.RevertText.ToString();
+        var matchesEditedCue = _escapeRevertSubtitle != null && ReferenceEquals(SelectedSubtitle, _escapeRevertSubtitle);
+
+        if (revert && matchesEditedCue && _escapeRevertIsNewCue)
+        {
+            DeleteCueFromRevert(_escapeRevertSubtitle!); // handles selection + focus
+            return;
+        }
+
+        if (revert && matchesEditedCue && _escapeRevertText != null)
         {
             // Set the EDITOR text (not just the model): the text binding writes the editor's value back to
             // the model when focus leaves, so reverting only the model would be overwritten on defocus.
             EditTextBox.Text = _escapeRevertText;
-            _escapeRevertSubtitle.Text = _escapeRevertText;
+            _escapeRevertSubtitle!.Text = _escapeRevertText;
         }
 
         // The editor keeps its selection on lost focus (ClearSelectionOnLostFocus = false), which leaves the
@@ -13335,10 +13346,54 @@ public partial class MainViewModel :
         FocusSubtitleGrid();
     }
 
+    // Remove a just-originated cue that the user reverted via Escape, and select a neighbour. Mirrors the
+    // safe pattern of the normal delete (skip the grid-selection handler + suspend change detection).
+    private void DeleteCueFromRevert(SubtitleLineViewModel cue)
+    {
+        _escapeRevertSubtitle = null;
+        _escapeRevertText = null;
+        _escapeRevertIsNewCue = false;
+
+        var idx = Subtitles.IndexOf(cue);
+        if (idx < 0)
+        {
+            EditTextBox.ClearSelection();
+            FocusSubtitleGrid();
+            return;
+        }
+
+        _subtitleGridSelectionChangedSkip = true;
+        _undoRedoManager.StopChangeDetection();
+        try
+        {
+            Subtitles.RemoveAt(idx);
+            Renumber();
+        }
+        finally
+        {
+            _subtitleGridSelectionChangedSkip = false;
+            if (Subtitles.Count > 0)
+            {
+                SelectAndScrollToRow(Math.Clamp(idx, 0, Subtitles.Count - 1));
+            }
+            else
+            {
+                SelectedSubtitle = null;
+                SelectedSubtitleIndex = null;
+            }
+
+            _undoRedoManager.StartChangeDetection();
+            _updateAudioVisualizer = true;
+        }
+
+        EditTextBox.ClearSelection();
+        FocusSubtitleGrid();
+    }
+
     // Undo scope for "Pressing Escape ... reverts the cue text": capture the cue's text whenever the
     // SELECTED cue changes (reliable, sync or async, for every entry path — click, Enter-on-list, and
-    // timeline-typing). For a cue created by typing over a timeline range, the "entered" state is empty
-    // (pre-keystroke), so the seeded character reverts away.
+    // timeline-typing). A cue that originated this session (Enter / timeline) is flagged so Escape-revert
+    // DELETES it rather than reverting its text.
     partial void OnSelectedSubtitleChanged(SubtitleLineViewModel? value)
     {
         if (value == null)
@@ -13347,8 +13402,9 @@ public partial class MainViewModel :
         }
 
         _escapeRevertSubtitle = value;
-        _escapeRevertText = _timelineTypingCueJustCreated ? string.Empty : value.Text ?? string.Empty;
-        _timelineTypingCueJustCreated = false;
+        _escapeRevertIsNewCue = _newCueJustCreated;
+        _escapeRevertText = _newCueJustCreated ? string.Empty : value.Text ?? string.Empty;
+        _newCueJustCreated = false;
     }
 
     [RelayCommand]
@@ -27509,10 +27565,9 @@ public partial class MainViewModel :
         audioVisualizer.InvalidateVisual();
         AudioVisualizerOnNewSelectionInsert(this, new ParagraphEventArgs(pending));
 
-        // Undo scope: this cue's "entered" state is EMPTY (it did not exist before the keystroke), so
-        // Escape-revert removes the seeded character entirely. The insert selects the new cue asynchronously;
-        // this flag makes the resulting OnSelectedSubtitleChanged snapshot its pre-keystroke (empty) state.
-        _timelineTypingCueJustCreated = true;
+        // This cue originated by typing (it did not exist before the keystroke). The insert selects it
+        // asynchronously; this flag marks the resulting snapshot as a new cue so Escape-revert deletes it.
+        _newCueJustCreated = true;
 
         // Always land focus in the new cue's editor with the caret after the seeded character.
         Dispatcher.UIThread.Post(() =>
