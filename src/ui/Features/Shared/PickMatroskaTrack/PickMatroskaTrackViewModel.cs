@@ -478,17 +478,84 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             return;
         }
 
+        await ImportFileAsTrack(file, showError: true);
+    }
+
+    // Import a subtitle file as a new (session-added) track: parse it, add a row, and select it.
+    // Returns true if the file produced a track. Shared by the Import button and file drag-drop.
+    private async Task<bool> ImportFileAsTrack(string file, bool showError)
+    {
+        if (_containerDocument == null || Window == null)
+        {
+            return false;
+        }
+
         var subtitle = Subtitle.Parse(file);
         if (subtitle == null || subtitle.Paragraphs.Count == 0)
         {
-            await MessageBox.Show(Window, Se.Language.General.Error, "Could not read a subtitle from: " + file);
-            return;
+            if (showError)
+            {
+                await MessageBox.Show(Window, Se.Language.General.Error, "Could not read a subtitle from: " + file);
+            }
+
+            return false;
         }
 
         // WebVTT is the only MKV track codec today; the source is serialized through it on save.
         var track = CreateAddedTrack(NewTrackDefaultLanguage(), Path.GetFileNameWithoutExtension(file));
         var row = AddTrackRow(track, isSessionNew: true, pending: subtitle, format: new WebVTT());
         SelectRow(row);
+        return true;
+    }
+
+    // Drag-and-drop: accept a subtitle-file drag onto the picker (container mode only).
+    public void ImportFilesDragOver(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = IsContainerMode && e.DataTransfer.Contains(DataFormat.File)
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    // Drop one or more subtitle files onto the picker → import each as a new track. Non-subtitle
+    // files are skipped; if none of the dropped files parse, one error is shown.
+    public async void ImportFilesDropped(object? sender, DragEventArgs e)
+    {
+        if (!IsContainerMode || !e.DataTransfer.Contains(DataFormat.File))
+        {
+            return;
+        }
+
+        e.Handled = true;
+
+        // Materialize the file paths synchronously — the drag data is only valid in the handler.
+        var paths = new List<string>();
+        var files = e.DataTransfer.TryGetFiles();
+        if (files != null)
+        {
+            foreach (var file in files)
+            {
+                var path = file.Path?.LocalPath;
+                if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                {
+                    paths.Add(path);
+                }
+            }
+        }
+
+        var imported = 0;
+        foreach (var path in paths)
+        {
+            if (await ImportFileAsTrack(path, showError: false))
+            {
+                imported++;
+            }
+        }
+
+        if (imported == 0 && paths.Count > 0 && Window != null)
+        {
+            await MessageBox.Show(Window, Se.Language.General.Error, "Could not read a subtitle from the dropped file(s).");
+        }
     }
 
     [RelayCommand]

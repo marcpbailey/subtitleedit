@@ -88,7 +88,15 @@ public class PickMatroskaTrackWindow : Window
         grid.Add(labelSubtitleCount, 1, 1);
         grid.Add(panelButtons, 2, 0, 1, 2);
 
-        Content = grid;
+        // Drag a subtitle file (or several) onto the picker to import it as a new track. A
+        // transparent host wraps the content so drops register over the grid and the empty areas
+        // alike (the same trick the main subtitle grid uses for drops over a DataGrid).
+        var dropHost = new Border { Background = Brushes.Transparent, Child = grid };
+        DragDrop.SetAllowDrop(dropHost, true);
+        dropHost.AddHandler(DragDrop.DragOverEvent, vm.ImportFilesDragOver, RoutingStrategies.Bubble);
+        dropHost.AddHandler(DragDrop.DropEvent, vm.ImportFilesDropped, RoutingStrategies.Bubble);
+
+        Content = dropHost;
 
         //KeyDown += (_, e) => vm.OnKeyDown(e);
         AddHandler(KeyDownEvent, vm.OnKeyDownHandler, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: false);
