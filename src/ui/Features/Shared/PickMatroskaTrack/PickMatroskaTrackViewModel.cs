@@ -501,11 +501,62 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             return false;
         }
 
+        var (language, name) = ResolveImportLanguageAndName(file, subtitle);
         // WebVTT is the only MKV track codec today; the source is serialized through it on save.
-        var track = CreateAddedTrack(NewTrackDefaultLanguage(), Path.GetFileNameWithoutExtension(file));
+        var track = CreateAddedTrack(language, name);
         var row = AddTrackRow(track, isSessionNew: true, pending: subtitle, format: new WebVTT());
         SelectRow(row);
         return true;
+    }
+
+    // Resolve an imported track's language + name. Content detection wins (it reads the actual
+    // text); the filename's language suffix is the fallback; then the configured default. The
+    // matched suffix is stripped from the NAME only when the filename was the winning source —
+    // when content trumps, the stem is kept verbatim. Language is normalised to the picker's
+    // 3-letter (ISO 639-2) convention.
+    private (string language, string name) ResolveImportLanguageAndName(string file, Subtitle subtitle)
+    {
+        var stem = Path.GetFileNameWithoutExtension(file);
+
+        var contentTag = LanguageAutoDetect.AutoDetectGoogleLanguageOrNull(subtitle);
+        if (!string.IsNullOrWhiteSpace(contentTag))
+        {
+            return (ToThreeLetterCode(contentTag) ?? NewTrackDefaultLanguage(), stem);
+        }
+
+        var fileTag = Utilities.GetLanguageCodeFromFileName(file);
+        if (!string.IsNullOrEmpty(fileTag))
+        {
+            var dot = stem.LastIndexOf('.');
+            var name = dot > 0 ? stem.Substring(0, dot) : stem; // strip the matched suffix
+            return (ToThreeLetterCode(fileTag) ?? NewTrackDefaultLanguage(), name);
+        }
+
+        return (NewTrackDefaultLanguage(), stem);
+    }
+
+    // Normalise a 2-letter / BCP-47 / 3-letter tag to the picker's 3-letter (ISO 639-2) code,
+    // or null when it cannot be mapped.
+    private static string? ToThreeLetterCode(string? tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag))
+        {
+            return null;
+        }
+
+        var primary = tag.Split('-', '_')[0].Trim().ToLowerInvariant();
+        if (primary.Length == 3)
+        {
+            return primary; // already 3-letter (eng, zxx, und, …)
+        }
+
+        if (primary.Length == 2)
+        {
+            var three = Iso639Dash2LanguageCode.GetThreeLetterCodeFromTwoLetterCode(primary);
+            return string.IsNullOrEmpty(three) ? null : three;
+        }
+
+        return null;
     }
 
     // Drag-and-drop: accept a subtitle-file drag onto the picker (container mode only).
