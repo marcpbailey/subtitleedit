@@ -3624,6 +3624,37 @@ namespace Nikse.SubtitleEdit.Core.Common
             return fileName;
         }
 
+        /// <summary>
+        /// Returns the language tag encoded as a trailing dotted suffix on a subtitle file name
+        /// (e.g. "Movie.en.srt" → "en", "Movie.pt-BR.srt" → "pt-BR", "clip.zxx.vtt" → "zxx"), or
+        /// null if the suffix is not a recognised language tag. The tag is returned verbatim
+        /// (region preserved); validation is on the primary subtag against ISO-639, so ordinary
+        /// dotted names like "Movie.2024.srt" do not yield a bogus language.
+        /// </summary>
+        public static string GetLanguageCodeFromFileName(string fileName)
+        {
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                return null;
+            }
+
+            var stem = Path.GetFileNameWithoutExtension(fileName);
+            var dot = stem.LastIndexOf('.');
+            if (dot < 0 || dot == stem.Length - 1)
+            {
+                return null;
+            }
+
+            var tag = stem.Substring(dot + 1).Trim();
+            var primary = tag.Split('-', '_')[0].ToLowerInvariant();
+
+            var valid = primary == "zxx" || primary == "und" || primary == "mul" || primary == "mis"
+                || (primary.Length == 2 && !string.IsNullOrEmpty(Iso639Dash2LanguageCode.GetThreeLetterCodeFromTwoLetterCode(primary)))
+                || (primary.Length == 3 && Iso639Dash2LanguageCode.List.Any(l => string.Equals(l.ThreeLetterCode, primary, StringComparison.OrdinalIgnoreCase)));
+
+            return valid ? tag : null;
+        }
+
         public static string ReSplit(string text, int selectionStart)
         {
             if (string.IsNullOrWhiteSpace(text) || !text.Contains(" ") || selectionStart == 0)
