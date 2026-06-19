@@ -28296,6 +28296,10 @@ public partial class MainViewModel :
     private int _shiftSelectAnchorIndex = -1;
     private int _shiftSelectCurrentIndex = -1;
     private bool _mouseClickSetAnchor;
+    private bool _moveRowPotential;
+    private bool _moveRowActive;
+    private bool _moveRowSuppressed;
+    private int _moveRowGrabIndex = -1;
 
     /// <summary>
     /// Applies a drag-select range from <see cref="TableViewDragSelect"/> - the moving
@@ -28318,6 +28322,10 @@ public partial class MainViewModel :
         _subtitleGridIsControlPressed = false;
         _subtitleGridIsLeftClick = false;
         _subtitleGridIsRightClick = false;
+        _moveRowPotential = false;
+        _moveRowActive = false;
+        _moveRowSuppressed = false;
+        _moveRowGrabIndex = -1;
         IsSubtitleGridFlyoutHeaderVisible = false;
 
         if (sender is Control { ContextFlyout: not null } control)
@@ -28396,7 +28404,25 @@ public partial class MainViewModel :
                 _shiftSelectAnchorIndex = rowIndex;
                 _shiftSelectCurrentIndex = rowIndex;
                 _mouseClickSetAnchor = true;
-                SubtitleGridDragSelect?.Arm(rowIndex);
+
+                if (!isShiftPressed && rowIndex < Subtitles.Count && SubtitleGrid.SelectedItems.Contains(Subtitles[rowIndex]))
+                {
+                    // Press on an already-selected row → a drag MOVES the selection; a plain click
+                    // collapses to this row. For a multi-selection, suppress the DataGrid's own press
+                    // so it isn't collapsed before we know which (single-row clicks are left alone so
+                    // double-click-to-edit keeps working).
+                    _moveRowPotential = true;
+                    _moveRowGrabIndex = rowIndex;
+                    if (SubtitleGrid.SelectedItems.Count > 1)
+                    {
+                        _moveRowSuppressed = true;
+                        e.Handled = true;
+                    }
+                }
+                else
+                {
+                    SubtitleGridDragSelect?.Arm(rowIndex);
+                }
             }
         }
     }
@@ -28423,6 +28449,28 @@ public partial class MainViewModel :
 
     public void SubtitleGrid_PointerMoved(object? sender, PointerEventArgs e)
     {
+        if (_moveRowPotential)
+        {
+            if (!e.GetCurrentPoint(SubtitleGrid).Properties.IsLeftButtonPressed)
+            {
+                return;
+            }
+
+            var moveIndex = GetDataGridRowIndexFromPoint(e.GetPosition(SubtitleGrid));
+            if (moveIndex >= 0 && moveIndex != _moveRowGrabIndex)
+            {
+                if (!_moveRowActive && sender is Control moveControl)
+                {
+                    e.Pointer.Capture(moveControl); // track the drag past the grabbed row
+                }
+
+                _moveRowActive = true;
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         if (!_subtitleGridIsLeftClick)
         {
             return;
@@ -28520,6 +28568,40 @@ public partial class MainViewModel :
 
     public void SubtitleGrid_PointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (_moveRowPotential)
+        {
+            var grab = _moveRowGrabIndex;
+            var active = _moveRowActive;
+            var suppressed = _moveRowSuppressed;
+            var target = GetDataGridRowIndexFromPoint(e.GetPosition(SubtitleGrid));
+            _moveRowPotential = false;
+            _moveRowActive = false;
+            _moveRowSuppressed = false;
+            _moveRowGrabIndex = -1;
+            e.Pointer.Capture(null);
+
+            if (active)
+            {
+                MoveSelectedCuesToRow(grab, target);
+                e.Handled = true;
+                return;
+            }
+
+            if (suppressed)
+            {
+                // Multi-selection pressed but not dragged → collapse to the clicked row (the press we suppressed).
+                if (grab >= 0 && grab < Subtitles.Count)
+                {
+                    SubtitleGrid.SelectedItem = Subtitles[grab];
+                }
+
+                e.Handled = true;
+                return;
+            }
+
+            // Single-selection click that did not move is already handled by the TableView.
+        }
+
         var hasMoved = SubtitleGridDragSelect?.HasMoved == true;
         SubtitleGridDragSelect?.End(e);
 
@@ -28539,6 +28621,88 @@ public partial class MainViewModel :
                 }
             }
         }
+    }
+
+    // Move the current (possibly discontiguous) selection because the user dragged it onto another row.
+    // KeepCuesSorted ON → retime: shift every moved cue by one delta (preserving each duration) so the
+    // grabbed cue lands at the drop row's start time; overlaps are allowed and the re-sort may interleave
+    // the moved cues with existing ones (a contiguous selection can become discontiguous). KeepCuesSorted
+    // OFF → a pure list reorder (times unchanged). The moved cues stay selected afterwards.
+    private void MoveSelectedCuesToRow(int grabIndex, int targetIndex)
+    {
+        if (grabIndex < 0 || grabIndex >= Subtitles.Count)
+        {
+            return;
+        }
+
+        var moving = SubtitleGrid.SelectedItems
+            .OfType<SubtitleLineViewModel>()
+            .OrderBy(c => Subtitles.IndexOf(c))
+            .ToList();
+        if (moving.Count == 0)
+        {
+            return;
+        }
+
+        if (targetIndex < 0 || targetIndex >= Subtitles.Count)
+        {
+            targetIndex = Subtitles.Count - 1; // dropped past the last row → clamp to the last row
+        }
+
+        var targetCue = Subtitles[targetIndex];
+        if (moving.Contains(targetCue))
+        {
+            return; // dropped back onto the selection itself — nothing to do
+        }
+
+        var grabCue = Subtitles[grabIndex];
+        _mouseClickSetAnchor = false; // a move obsoletes the click-set shift anchor
+
+        if (Se.Settings.Waveform.KeepCuesSorted)
+        {
+            if (LockTimeCodes)
+            {
+                return; // timecodes are locked — a retime-move can't change times, so do nothing
+            }
+
+            var delta = targetCue.StartTime - grabCue.StartTime;
+            foreach (var cue in moving)
+            {
+                var duration = cue.EndTime - cue.StartTime;
+                cue.SetStartTimeOnly(cue.StartTime + delta);
+                cue.EndTime = cue.StartTime + duration; // preserve the duration
+            }
+
+            AutoSortIfEnabled(); // re-sort to the new times; may interleave with existing cues
+        }
+        else
+        {
+            foreach (var cue in moving)
+            {
+                Subtitles.Remove(cue);
+            }
+
+            var insertAt = Subtitles.IndexOf(targetCue); // target survives (it is not in 'moving')
+            for (var i = 0; i < moving.Count; i++)
+            {
+                Subtitles.Insert(insertAt + i, moving[i]);
+            }
+
+            Renumber();
+        }
+
+        // Re-select the moved cues (their references survive the sort/reorder) — possibly discontiguous.
+        BatchGridSelection(moving.Count > GridSelectionDetachThreshold, () =>
+        {
+            SubtitleGrid.SelectedItems.Clear();
+            foreach (var cue in moving)
+            {
+                SubtitleGrid.SelectedItems.Add(cue);
+            }
+        });
+        SubtitleGridSelectionChanged();
+        SubtitleGrid.ScrollIntoView(grabCue, null);
+        _updateAudioVisualizer = true;
     }
 
     public void SubtitleGrid_SelectionChanged(object? sender, SelectionChangedEventArgs e)
