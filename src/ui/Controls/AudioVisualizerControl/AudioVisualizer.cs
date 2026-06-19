@@ -528,6 +528,7 @@ public class AudioVisualizer : Control
     public delegate void ParagraphNullableEventHandler(object sender, ParagraphNullableEventArgs e);
 
     public event PositionEventHandler? OnVideoPositionChanged;
+    public event EventHandler? OnParagraphTimeChanged; // a drag/resize committed a cue time change
     public event ContextEventHandler? FlyoutMenuOpening;
     public event ParagraphEventHandler? OnToggleSelection;
     public event PositionEventHandler? OnHorizontalScroll;
@@ -1076,6 +1077,7 @@ public class AudioVisualizer : Control
             if (Math.Abs(pos.X - _startPointerPosition.X) > ClickDragSlopPixels)
             {
                 _preventNextTap = true;
+                OnParagraphTimeChanged?.Invoke(this, EventArgs.Empty);
             }
         }
 
