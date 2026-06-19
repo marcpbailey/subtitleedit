@@ -227,6 +227,9 @@ public partial class MainViewModel :
     // Set by the Enter-insert and timeline-typing paths so the next selected-cue snapshot is marked as a
     // newly-originated cue (Escape-revert deletes it rather than reverting its text).
     private bool _newCueJustCreated;
+    // A multi-insert (e.g. dropping several URLs at once) originates a BATCH of cues; Escape-revert then
+    // deletes the whole batch, not just the focused cue. Held while one of its cues stays selected.
+    private List<SubtitleLineViewModel>? _originatedBatch;
     [ObservableProperty] private int? _selectedSubtitleIndex;
 
     [ObservableProperty] private string _editText;
@@ -13368,26 +13371,37 @@ public partial class MainViewModel :
     }
 
     // Remove a just-originated cue that the user reverted via Escape, and select a neighbour. Mirrors the
-    // safe pattern of the normal delete (skip the grid-selection handler + suspend change detection).
+    // safe pattern of the normal delete (skip the grid-selection handler + suspend change detection). When
+    // the cue belongs to a just-dropped BATCH, the whole batch is removed as one undo step.
     private void DeleteCueFromRevert(SubtitleLineViewModel cue)
     {
         _escapeRevertSubtitle = null;
         _escapeRevertText = null;
         _escapeRevertIsNewCue = false;
 
-        var idx = Subtitles.IndexOf(cue);
-        if (idx < 0)
+        var batch = _originatedBatch != null && _originatedBatch.Contains(cue)
+            ? _originatedBatch.Where(c => Subtitles.Contains(c)).ToList()
+            : new List<SubtitleLineViewModel> { cue };
+        _originatedBatch = null;
+
+        var indices = batch.Select(c => Subtitles.IndexOf(c)).Where(i => i >= 0).OrderBy(i => i).ToList();
+        if (indices.Count == 0)
         {
             EditTextBox.ClearSelection();
             FocusSubtitleGrid();
             return;
         }
 
+        var firstIdx = indices[0];
         _subtitleGridSelectionChangedSkip = true;
         _undoRedoManager.StopChangeDetection();
         try
         {
-            Subtitles.RemoveAt(idx);
+            foreach (var i in indices.OrderByDescending(x => x))
+            {
+                Subtitles.RemoveAt(i); // descending so earlier removals don't shift later indices
+            }
+
             Renumber();
         }
         finally
@@ -13395,7 +13409,7 @@ public partial class MainViewModel :
             _subtitleGridSelectionChangedSkip = false;
             if (Subtitles.Count > 0)
             {
-                SelectAndScrollToRow(Math.Clamp(idx, 0, Subtitles.Count - 1));
+                SelectAndScrollToRow(Math.Clamp(firstIdx, 0, Subtitles.Count - 1));
             }
             else
             {
@@ -13411,6 +13425,19 @@ public partial class MainViewModel :
         FocusSubtitleGrid();
     }
 
+    // Mark a set of just-inserted cues as a single originated batch and focus the editor on one of them.
+    // The next Escape-revert (when the setting is "Reverts the cue text") deletes the whole batch. The
+    // caller has already inserted the cues; a single-cue origination uses _newCueJustCreated directly.
+    public void MarkOriginatedBatch(List<SubtitleLineViewModel> cues, int selectIndex)
+    {
+        _originatedBatch = cues != null && cues.Count > 1 ? cues : null;
+        _newCueJustCreated = true;
+        Renumber();
+        SelectAndScrollToRow(Math.Clamp(selectIndex, 0, Math.Max(0, Subtitles.Count - 1)));
+        _updateAudioVisualizer = true;
+        FocusEditTextBox();
+    }
+
     // Undo scope for "Pressing Escape ... reverts the cue text": capture the cue's text whenever the
     // SELECTED cue changes (reliable, sync or async, for every entry path — click, Enter-on-list, and
     // timeline-typing). A cue that originated this session (Enter / timeline) is flagged so Escape-revert
@@ -13420,6 +13447,11 @@ public partial class MainViewModel :
         if (value == null)
         {
             return;
+        }
+
+        if (_originatedBatch != null && !_originatedBatch.Contains(value))
+        {
+            _originatedBatch = null; // navigated away from a just-dropped batch
         }
 
         _escapeRevertSubtitle = value;
