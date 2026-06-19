@@ -714,8 +714,32 @@ public static partial class InitListViewAndEditBox
             Source = vm,
         };
 
-        Grid.SetRow(dropHost, 0);
-        mainGrid.Children.Add(dropHost);
+        // Row 0 hosts the grid plus a transparent overlay carrying the floating row-move drag proxy. The
+        // Canvas is hit-test invisible so it never intercepts the drag; the icon is positioned in its space.
+        var gridArea = new Grid();
+        gridArea.Children.Add(dropHost);
+
+        var dragProxyLayer = new Canvas { IsHitTestVisible = false };
+        // mdi:land-rows-horizontal — drawn from the raw glyph path (the pinned Optris enum doesn't expose
+        // this newer MDI icon by name), so it's exactly the requested pictogram with no enum dependency.
+        var dragProxyIcon = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse("M22 20V4C22 2.9 21.1 2 20 2H4C2.9 2 2 2.9 2 4V20C2 21.1 2.9 22 4 22H20C21.1 22 22 21.1 22 20M4 6.5V4H20V6.5H4M4 11V8.5H20V11H4M4 15.5V13H20V15.5H4M4 20V17.5H20V20H4Z"),
+            Fill = UiUtil.GetAccentBrush(),
+            Stretch = Stretch.Uniform,
+            Width = 22,
+            Height = 22,
+            Opacity = 0.9,
+            IsVisible = false,
+            IsHitTestVisible = false,
+        };
+        dragProxyLayer.Children.Add(dragProxyIcon);
+        gridArea.Children.Add(dragProxyLayer);
+        vm.MoveRowDragProxyLayer = dragProxyLayer;
+        vm.MoveRowDragProxyIcon = dragProxyIcon;
+
+        Grid.SetRow(gridArea, 0);
+        mainGrid.Children.Add(gridArea);
 
         // Create a Flyout for the DataGrid
         var flyout = new MenuFlyout();
