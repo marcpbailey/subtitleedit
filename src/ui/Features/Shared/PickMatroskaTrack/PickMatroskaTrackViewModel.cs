@@ -525,20 +525,14 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         return true;
     }
 
-    // Resolve an imported track's language + name. Content detection wins (it reads the actual
-    // text); the filename's language suffix is the fallback; then the configured default. The
-    // matched suffix is stripped from the NAME only when the filename was the winning source —
-    // when content trumps, the stem is kept verbatim. Language is normalised to the picker's
+    // Resolve an imported track's language + name. The filename's language suffix wins — it is an
+    // explicit, reliable signal — and is stripped from the NAME. Otherwise fall back to best-effort
+    // content auto-detect (statistical; may be null on short/ambiguous text, in which case the stem
+    // is kept verbatim). Otherwise the configured default. Language is normalised to the picker's
     // 3-letter (ISO 639-2) convention.
     private (string language, string name) ResolveImportLanguageAndName(string file, Subtitle subtitle)
     {
         var stem = Path.GetFileNameWithoutExtension(file);
-
-        var contentTag = LanguageAutoDetect.AutoDetectGoogleLanguageOrNull(subtitle);
-        if (!string.IsNullOrWhiteSpace(contentTag))
-        {
-            return (ToThreeLetterCode(contentTag) ?? NewTrackDefaultLanguage(), stem);
-        }
 
         var fileTag = Utilities.GetLanguageCodeFromFileName(file);
         if (!string.IsNullOrEmpty(fileTag))
@@ -546,6 +540,12 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             var dot = stem.LastIndexOf('.');
             var name = dot > 0 ? stem.Substring(0, dot) : stem; // strip the matched suffix
             return (ToThreeLetterCode(fileTag) ?? NewTrackDefaultLanguage(), name);
+        }
+
+        var contentTag = LanguageAutoDetect.AutoDetectGoogleLanguageOrNull(subtitle);
+        if (!string.IsNullOrWhiteSpace(contentTag))
+        {
+            return (ToThreeLetterCode(contentTag) ?? NewTrackDefaultLanguage(), stem);
         }
 
         return (NewTrackDefaultLanguage(), stem);
