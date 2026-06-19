@@ -4,6 +4,7 @@ using System.Windows.Input;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Data.Converters;
@@ -1954,6 +1955,24 @@ public static partial class InitListViewAndEditBox
             Spacing = 3,
             Margin = new Thickness(6,3,3,3)
         };
+
+        // "Keep cues sorted" toggle, above the text buttons — it governs both the grid and the timeline.
+        // Two-way bound to vm.KeepCuesSorted (which is Se.Settings.Waveform.KeepCuesSorted).
+        var keepCuesSortedButton = new ToggleButton
+        {
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            DataContext = vm,
+            [!ToggleButton.IsCheckedProperty] = new Binding(nameof(vm.KeepCuesSorted)) { Mode = BindingMode.TwoWay },
+        };
+        Attached.SetIcon(keepCuesSortedButton, IconNames.Sort);
+        if (Se.Settings.Appearance.ShowHints)
+        {
+            ToolTip.SetTip(keepCuesSortedButton, Se.Language.Options.Settings.WaveformKeepCuesSorted);
+        }
+        buttonPanel.Children.Add(keepCuesSortedButton);
 
         if (Se.Settings.Appearance.TextBoxShowButtonAutoBreak)
         {

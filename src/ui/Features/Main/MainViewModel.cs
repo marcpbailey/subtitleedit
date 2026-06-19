@@ -408,7 +408,6 @@ public partial class MainViewModel :
     [ObservableProperty] private bool _isWebVttBrowserPreviewVisible;
     [ObservableProperty] private bool _selectCurrentSubtitleWhilePlaying;
     [ObservableProperty] private bool _waveformCenter;
-    [ObservableProperty] private bool _keepCuesSorted;
     [ObservableProperty] private bool _isRightToLeftEnabled;
     [ObservableProperty] private bool _showAutoTranslateSelectedLines;
     [ObservableProperty] private bool _hasMultipleLinesSelected;
@@ -1028,7 +1027,6 @@ public partial class MainViewModel :
         ShowUpDownLabels = Se.Settings.Appearance.ShowUpDownLabels;
         SelectCurrentSubtitleWhilePlaying = Se.Settings.General.SelectCurrentSubtitleWhilePlaying;
         WaveformCenter = Se.Settings.Waveform.CenterVideoPosition;
-        KeepCuesSorted = Se.Settings.Waveform.KeepCuesSorted;
         EditTextBoxOriginal = new TextBoxWrapper(new TextBox());
         EditTextCharactersPerSecondOriginal = string.Empty;
         EditTextCharactersPerSecondBackgroundOriginal = Brushes.Transparent;
@@ -12260,6 +12258,7 @@ public partial class MainViewModel :
     {
         UiUtil.SetFontName(Se.Settings.Appearance.FontName);
         UiTheme.SetCurrentTheme();
+        OnPropertyChanged(nameof(KeepCuesSorted)); // reflect a Settings-dialog change on the toolbar toggle
 
         if (ToolbarTopSeparator != null)
         {
@@ -24123,7 +24122,6 @@ public partial class MainViewModel :
             Se.Settings.General.SelectCurrentSubtitleWhilePlaying = SelectCurrentSubtitleWhilePlaying;
             Se.Settings.Waveform.ShowToolbar = IsWaveformToolbarVisible;
             Se.Settings.Waveform.CenterVideoPosition = WaveformCenter;
-            Se.Settings.Waveform.KeepCuesSorted = KeepCuesSorted;
 
             UiUtil.SaveWindowPosition(Window);
             Se.Settings.General.UndockVideoControls = Se.Settings.General.RememberPositionAndSize && AreVideoControlsUndocked;
@@ -28285,6 +28283,8 @@ public partial class MainViewModel :
     private bool _moveRowActive;
     private bool _moveRowSuppressed;
     private int _moveRowGrabIndex = -1;
+    private int _moveRowLastTargetIndex = -1;
+    private static readonly Cursor MoveRowCursor = new(StandardCursorType.SizeNorthSouth);
 
     /// <summary>
     /// Applies a drag-select range from <see cref="TableViewDragSelect"/> - the moving
@@ -28311,6 +28311,7 @@ public partial class MainViewModel :
         _moveRowActive = false;
         _moveRowSuppressed = false;
         _moveRowGrabIndex = -1;
+        _moveRowLastTargetIndex = -1;
         IsSubtitleGridFlyoutHeaderVisible = false;
 
         if (sender is Control { ContextFlyout: not null } control)
@@ -28442,14 +28443,19 @@ public partial class MainViewModel :
             }
 
             var moveIndex = GetDataGridRowIndexFromPoint(e.GetPosition(SubtitleGrid));
-            if (moveIndex >= 0 && moveIndex != _moveRowGrabIndex)
+            if (moveIndex >= 0)
             {
-                if (!_moveRowActive && sender is Control moveControl)
+                _moveRowLastTargetIndex = moveIndex; // remember the last row actually hovered (the drop target)
+                if (moveIndex != _moveRowGrabIndex)
                 {
-                    e.Pointer.Capture(moveControl); // track the drag past the grabbed row
-                }
+                    if (!_moveRowActive && sender is Control moveControl)
+                    {
+                        e.Pointer.Capture(moveControl); // track the drag past the grabbed row
+                    }
 
-                _moveRowActive = true;
+                    _moveRowActive = true;
+                    SubtitleGrid.Cursor = MoveRowCursor; // show the user they've "picked up" the row(s)
+                }
             }
 
             e.Handled = true;
@@ -28558,11 +28564,16 @@ public partial class MainViewModel :
             var grab = _moveRowGrabIndex;
             var active = _moveRowActive;
             var suppressed = _moveRowSuppressed;
-            var target = GetDataGridRowIndexFromPoint(e.GetPosition(SubtitleGrid));
+            // The release point can land on the header / below the rows (hit-test -1) — most often when
+            // dragging to the very top; fall back to the last row actually hovered so a drop-to-top works.
+            var hit = GetDataGridRowIndexFromPoint(e.GetPosition(SubtitleGrid));
+            var target = hit >= 0 ? hit : _moveRowLastTargetIndex;
             _moveRowPotential = false;
             _moveRowActive = false;
             _moveRowSuppressed = false;
             _moveRowGrabIndex = -1;
+            _moveRowLastTargetIndex = -1;
+            SubtitleGrid.Cursor = null; // restore the normal cursor
             e.Pointer.Capture(null);
 
             if (active)
@@ -31392,12 +31403,25 @@ public partial class MainViewModel :
         });
     }
 
-    internal void KeepCuesSortedCheckedChanged()
+    // The "keep cues sorted" toolbar toggle and the Settings checkbox both bind to this; it IS
+    // Se.Settings.Waveform.KeepCuesSorted (no cached copy), so the two controls stay in sync and a change
+    // from either is read live by AutoSortIfEnabled. Turning it on sorts immediately.
+    public bool KeepCuesSorted
     {
-        Se.Settings.Waveform.KeepCuesSorted = KeepCuesSorted;
-        if (KeepCuesSorted)
+        get => Se.Settings.Waveform.KeepCuesSorted;
+        set
         {
-            AutoSortIfEnabled(); // sort straight away when the user turns the option on
+            if (value == Se.Settings.Waveform.KeepCuesSorted)
+            {
+                return;
+            }
+
+            Se.Settings.Waveform.KeepCuesSorted = value;
+            OnPropertyChanged();
+            if (value)
+            {
+                AutoSortIfEnabled();
+            }
         }
     }
 

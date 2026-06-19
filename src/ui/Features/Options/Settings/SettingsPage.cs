@@ -232,6 +232,7 @@ public class SettingsPage : UserControl
             new SettingsItem(Se.Language.Options.Settings.MaxWordsPerMin, () => MakeNumericUpDown(nameof(_vm.MaxWordsPerMin), _vm.RuleValueChanged)),
             new SettingsItem(Se.Language.Options.Settings.MinDurationMs, () => MakeNumericUpDownInt(nameof(_vm.MinDurationMs), _vm.RuleValueChanged)),
             new SettingsItem(Se.Language.Options.Settings.MaxDurationMs, () => MakeNumericUpDownInt(nameof(_vm.MaxDurationMs), _vm.RuleValueChanged)),
+            MakeCheckboxSetting(Se.Language.Options.Settings.WaveformKeepCuesSorted, nameof(_vm.WaveformKeepCuesSorted)),
             new SettingsItem(Se.Language.Options.Settings.MinGapMs + " " + Se.Language.Options.Settings.MinGapFrames, _vm, nameof(_vm.MinGapLabel), () => new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -578,7 +579,6 @@ public class SettingsPage : UserControl
 
             MakeCheckboxSetting(Se.Language.Options.Settings.WaveformRightClickSelectsSubtitle, nameof(_vm.WaveformRightClickSelectsSubtitle)),
             MakeCheckboxSetting(Se.Language.Options.Settings.WaveformAllowOverlap, nameof(_vm.WaveformAllowOverlap)),
-            MakeCheckboxSetting(Se.Language.Options.Settings.WaveformKeepCuesSorted, nameof(_vm.WaveformKeepCuesSorted)),
             MakeCheckboxSetting(Se.Language.Options.Settings.WaveformSetVideoPositionOnMoveStartEnd, nameof(_vm.WaveformSetVideoPositionOnMoveStartEnd)),
             new SettingsItem(Se.Language.Options.Settings.WaveformSnapToShotChanges, () =>
                 UiUtil.MakeHorizontalPanel(

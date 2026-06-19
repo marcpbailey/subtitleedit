@@ -1038,21 +1038,6 @@ public class InitWaveform
         vm.AudioVisualizer.AddHandler(DragDrop.DragOverEvent, vm.VideoOnDragOver, RoutingStrategies.Bubble);
         vm.AudioVisualizer.AddHandler(DragDrop.DropEvent, vm.VideoOnDrop, RoutingStrategies.Bubble);
 
-        // "Keep cues sorted" toolbar toggle. Appended outside the sortable toolbar machinery (which
-        // keys off the persisted Waveform.ToolbarItems and would throw at GetToolbarSettingFor for an
-        // item that isn't in it). Two-way bound to vm.KeepCuesSorted; the settings checkbox and this
-        // toggle both read/write Se.Settings.Waveform.KeepCuesSorted.
-        var toggleButtonKeepCuesSorted = new ToggleButton
-        {
-            DataContext = vm,
-            [!ToggleButton.IsCheckedProperty] = new Binding(nameof(vm.KeepCuesSorted)) { Mode = BindingMode.TwoWay },
-            VerticalAlignment = VerticalAlignment.Center,
-            [ToolTip.TipProperty] = Se.Language.Options.Settings.WaveformKeepCuesSorted,
-        };
-        Attached.SetIcon(toggleButtonKeepCuesSorted, IconNames.Sort);
-        toggleButtonKeepCuesSorted.IsCheckedChanged += (s, e) => vm.KeepCuesSortedCheckedChanged();
-        controlsPanel.Children.Add(toggleButtonKeepCuesSorted);
-
         // Keep cues sorted after a waveform drag/resize commits a time change.
         vm.AudioVisualizer.OnParagraphTimeChanged += (s, e) => vm.AutoSortIfEnabled();
 
