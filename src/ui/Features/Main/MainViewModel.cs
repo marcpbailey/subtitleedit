@@ -586,6 +586,11 @@ public partial class MainViewModel :
     public TableViewDragSelect? SubtitleGridDragSelect { get; set; }
     public Border? SubtitleGridDropHost { get; set; }
     public SolidColorBrush? SubtitleGridAlternatingRowBrush { get; set; }
+    // Floating "you've picked up the row(s)" indicator that follows the pointer during a grid row-move
+    // drag. The layer is a hit-test-transparent Canvas overlaying the grid; the icon is positioned in
+    // its coordinate space. Both are (re)created by the layout builder and live for the grid's lifetime.
+    public Canvas? MoveRowDragProxyLayer { get; set; }
+    public Control? MoveRowDragProxyIcon { get; set; }
     public Window? Window { get; set; }
     public Grid ContentGrid { get; set; }
     public MainView? MainView { get; set; }
@@ -28300,6 +28305,14 @@ public partial class MainViewModel :
     private bool _moveRowActive;
     private bool _moveRowSuppressed;
     private int _moveRowGrabIndex = -1;
+    private int _moveRowLastTargetIndex = -1;
+    private SubtitleLineViewModel? _moveRowGrabCue;       // the dragged cue, tracked by identity across re-sorts
+    private SubtitleLineViewModel? _moveRowLastTargetCue; // last existing cue a live retime snapped to (anchor by identity, not index)
+    private bool _moveRowSingleCue;                       // captured at grab: a one-row drag is eligible for live retime
+    private bool _moveRowLiveRetimed;                     // a live retime was applied → release skips the retime-on-drop path
+    private bool _moveRowChangeDetectionPaused;           // undo poll-timer suspended for the whole gesture (one net step)
+    private Control? _moveRowCaptureControl;              // element holding the pointer capture (the cursor owner must equal it)
+    private static readonly Cursor MoveRowCursor = new(StandardCursorType.SizeNorthSouth);
 
     /// <summary>
     /// Applies a drag-select range from <see cref="TableViewDragSelect"/> - the moving
@@ -28326,6 +28339,11 @@ public partial class MainViewModel :
         _moveRowActive = false;
         _moveRowSuppressed = false;
         _moveRowGrabIndex = -1;
+        _moveRowLastTargetIndex = -1;
+        _moveRowGrabCue = null;
+        _moveRowLastTargetCue = null;
+        _moveRowSingleCue = false;
+        _moveRowLiveRetimed = false;
         IsSubtitleGridFlyoutHeaderVisible = false;
 
         if (sender is Control { ContextFlyout: not null } control)
@@ -28413,6 +28431,8 @@ public partial class MainViewModel :
                     // double-click-to-edit keeps working).
                     _moveRowPotential = true;
                     _moveRowGrabIndex = rowIndex;
+                    _moveRowGrabCue = Subtitles[rowIndex]; // track by identity; the index shifts as the list re-sorts
+                    _moveRowSingleCue = SubtitleGrid.SelectedItems.Count == 1; // only a one-row drag retimes live
                     if (SubtitleGrid.SelectedItems.Count > 1)
                     {
                         _moveRowSuppressed = true;
@@ -28447,12 +28467,61 @@ public partial class MainViewModel :
         return TableViewExtras.GetRowIndexFromPoint(SubtitleGrid, position);
     }
 
+    // Move the floating row-move proxy to the pointer (shown only once a drag is genuinely active).
+    private void UpdateMoveRowDragProxy(PointerEventArgs e)
+    {
+        if (MoveRowDragProxyIcon == null || MoveRowDragProxyLayer == null)
+        {
+            return;
+        }
+
+        if (!_moveRowActive)
+        {
+            MoveRowDragProxyIcon.IsVisible = false;
+            return;
+        }
+
+        var p = e.GetPosition(MoveRowDragProxyLayer);
+        Canvas.SetLeft(MoveRowDragProxyIcon, p.X + 14);
+        Canvas.SetTop(MoveRowDragProxyIcon, p.Y + 6);
+        MoveRowDragProxyIcon.IsVisible = true;
+    }
+
+    private void HideMoveRowDragProxy()
+    {
+        if (MoveRowDragProxyIcon != null)
+        {
+            MoveRowDragProxyIcon.IsVisible = false;
+        }
+    }
+
+    // Restore the cursor, hide the proxy, and resume undo change detection — the visual/undo "chrome" of a
+    // row-move drag. Idempotent; called on release and on any fail-safe exit. Does NOT clear the move-state
+    // flags (the release handler owns those, after it decides reorder vs retime).
+    private void EndMoveRowDragChrome()
+    {
+        if (_moveRowCaptureControl != null)
+        {
+            _moveRowCaptureControl.Cursor = null;
+        }
+
+        SubtitleGrid.Cursor = null;
+        HideMoveRowDragProxy();
+
+        if (_moveRowChangeDetectionPaused)
+        {
+            _moveRowChangeDetectionPaused = false;
+            _undoRedoManager.StartChangeDetection(); // resume; the next tick records the drag as one net step
+        }
+    }
+
     public void SubtitleGrid_PointerMoved(object? sender, PointerEventArgs e)
     {
         if (_moveRowPotential)
         {
             if (!e.GetCurrentPoint(SubtitleGrid).Properties.IsLeftButtonPressed)
             {
+                EndMoveRowDragChrome(); // button released without a PointerReleased reaching us — fail safe
                 return;
             }
 
@@ -28461,12 +28530,88 @@ public partial class MainViewModel :
             {
                 if (!_moveRowActive && sender is Control moveControl)
                 {
-                    e.Pointer.Capture(moveControl); // track the drag past the grabbed row
+                    if (!_moveRowActive)
+                    {
+                        _moveRowCaptureControl = moveControl;
+                        if (_moveRowCaptureControl != null)
+                        {
+                            e.Pointer.Capture(_moveRowCaptureControl); // track the drag past the grabbed row
+                        }
+                    }
+
+                    _moveRowActive = true;
+                    // The cursor must be set on the element that HOLDS the capture (the drop host), not the
+                    // inner grid, or it never shows — Avalonia resolves the cursor from the captured element.
+                    if (_moveRowCaptureControl != null)
+                    {
+                        _moveRowCaptureControl.Cursor = MoveRowCursor;
+                    }
+
+                    SubtitleGrid.Cursor = MoveRowCursor; // belt-and-suspenders for when capture isn't held yet
+                }
+
+                // Single-cue + keep-sorted: retime the dragged cue live as it crosses other rows, so the
+                // waveform animates and the grid row re-sorts before the drop. Anchored to the hovered cue's
+                // IDENTITY (never the dragged cue), which keeps the gesture stable while the list reflows.
+                if (_moveRowActive
+                    && _moveRowSingleCue
+                    && _moveRowGrabCue != null
+                    && Se.Settings.Waveform.KeepCuesSorted
+                    && !LockTimeCodes
+                    && moveIndex < Subtitles.Count)
+                {
+                    var hovered = Subtitles[moveIndex];
+                    if (!ReferenceEquals(hovered, _moveRowGrabCue) && !ReferenceEquals(hovered, _moveRowLastTargetCue))
+                    {
+                        // Suspend the undo poll-timer for the whole gesture so the live retimes coalesce into
+                        // ONE undoable step (the net change is captured when detection resumes on release).
+                        if (!_moveRowChangeDetectionPaused)
+                        {
+                            _undoRedoManager.StopChangeDetection();
+                            _moveRowChangeDetectionPaused = true;
+                        }
+
+                        var grabPos = Subtitles.IndexOf(_moveRowGrabCue);
+                        // Land the dragged cue on the hovered cue's start, nudged one tick in the travel
+                        // direction so it sorts just PAST the hovered cue (an exact tie would make a downward
+                        // drag stick). Duration is preserved.
+                        var nudge = moveIndex > grabPos ? 1.0 : -1.0;
+                        var duration = _moveRowGrabCue.EndTime - _moveRowGrabCue.StartTime;
+                        _moveRowGrabCue.SetStartTimeOnly(hovered.StartTime + TimeSpan.FromMilliseconds(nudge));
+                        _moveRowGrabCue.EndTime = _moveRowGrabCue.StartTime + duration;
+                        _moveRowLastTargetCue = hovered;
+                        _moveRowLiveRetimed = true;
+
+                        // Reposition ONLY the dragged cue to its sorted slot via an incremental Move (the rest
+                        // of the list is already sorted). Move raises a single CollectionChanged.Move, so the
+                        // grid slides one row instead of rebuilding — smooth, and the dragged cue stays selected
+                        // (its instance is preserved). No deferred reselect, no ItemsSource detach.
+                        if (grabPos >= 0)
+                        {
+                            var to = 0;
+                            for (var i = 0; i < Subtitles.Count; i++)
+                            {
+                                if (i != grabPos && Subtitles[i].StartTime < _moveRowGrabCue.StartTime)
+                                {
+                                    to++;
+                                }
+                            }
+
+                            if (to != grabPos)
+                            {
+                                Subtitles.Move(grabPos, to);
+                                Renumber();
+                            }
+                        }
+
+                        _updateAudioVisualizer = true;
+                    }
                 }
 
                 _moveRowActive = true;
             }
 
+            UpdateMoveRowDragProxy(e); // floating land-rows indicator follows the pointer
             e.Handled = true;
             return;
         }
@@ -28573,16 +28718,41 @@ public partial class MainViewModel :
             var grab = _moveRowGrabIndex;
             var active = _moveRowActive;
             var suppressed = _moveRowSuppressed;
-            var target = GetDataGridRowIndexFromPoint(e.GetPosition(SubtitleGrid));
+            var liveRetimed = _moveRowLiveRetimed;
+            var grabCue = _moveRowGrabCue;
+            // The release point can land on the header or below the rows (hit-test -1), most often when
+            // dragging to the very top; fall back to the last row actually hovered so a drop-to-top works.
+            var hit = GetDataGridRowIndexFromPoint(e.GetPosition(SubtitleGrid));
+            var target = hit >= 0 ? hit : _moveRowLastTargetIndex;
+
+            EndMoveRowDragChrome(); // restore cursor, hide proxy, resume undo detection (records one net step)
             _moveRowPotential = false;
             _moveRowActive = false;
             _moveRowSuppressed = false;
             _moveRowGrabIndex = -1;
+            _moveRowLastTargetIndex = -1;
+            _moveRowGrabCue = null;
+            _moveRowLastTargetCue = null;
+            _moveRowSingleCue = false;
+            _moveRowLiveRetimed = false;
+            _moveRowCaptureControl = null;
             e.Pointer.Capture(null);
 
             if (active)
             {
-                MoveSelectedCuesToRow(grab, target);
+                if (liveRetimed && grabCue != null)
+                {
+                    // Single-cue live retime already set the final times and re-sorted during the drag —
+                    // just settle the selection on the dragged cue; do NOT re-move (it would double-apply).
+                    SubtitleGrid.SelectedItem = grabCue;
+                    SubtitleGrid.ScrollIntoView(grabCue, null);
+                    _updateAudioVisualizer = true;
+                }
+                else
+                {
+                    MoveSelectedCuesToRow(grab, target);
+                }
+
                 e.Handled = true;
                 return;
             }
@@ -28734,6 +28904,26 @@ public partial class MainViewModel :
         SubtitleGridSelectionChanged();
         SubtitleGrid.ScrollIntoView(grabCue, null);
         _updateAudioVisualizer = true;
+
+        // When the retime re-sorts a fragmenting multi-selection, AutoSortIfEnabled has posted a single-item
+        // reselect (SelectAndScrollToSubtitle, Background priority) that would clobber the group we just set.
+        // Re-assert the group at Background so it runs AFTER that post and wins the race.
+        if (Se.Settings.Waveform.KeepCuesSorted && moving.Count > 1)
+        {
+            var movingSnapshot = moving;
+            Dispatcher.UIThread.Post(() =>
+            {
+                BatchGridSelection(movingSnapshot.Count > GridSelectionDetachThreshold, () =>
+                {
+                    SubtitleGrid.SelectedItems.Clear();
+                    foreach (var cue in movingSnapshot)
+                    {
+                        SubtitleGrid.SelectedItems.Add(cue);
+                    }
+                });
+                SubtitleGridSelectionChanged();
+            }, DispatcherPriority.Background);
+        }
     }
 
     public void SubtitleGrid_SelectionChanged(object? sender, SelectionChangedEventArgs e)
