@@ -849,11 +849,32 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
 
     private async Task TrackChangedAsync()
     {
-        var trackInfo = SelectedTrack?.MatroskaTrackInfo;
-        var matroskaFile = _matroskaFile;
+        var selectedTrack = SelectedTrack;
         var token = ++_trackChangeToken;
 
         Rows.Clear();
+        if (selectedTrack == null)
+        {
+            SubtitleCountText = string.Empty;
+            return;
+        }
+
+        // Session-added tracks are not in the on-disk Matroska file yet. They carry
+        // a synthetic MatroskaTrackInfo (so it is NOT null), and reading _matroskaFile for them returns
+        // nothing. Preview their pending in-memory content instead.
+        if (selectedTrack.IsSessionNew)
+        {
+            if (selectedTrack.PendingSubtitle != null)
+            {
+                AddTextCues(selectedTrack.PendingSubtitle);
+                SubtitleCountText = FormatSubtitleCount(selectedTrack.PendingSubtitle.Paragraphs.Count, null);
+            }
+
+            return;
+        }
+
+        var trackInfo = selectedTrack.MatroskaTrackInfo;
+        var matroskaFile = _matroskaFile;
         if (trackInfo == null || matroskaFile == null)
         {
             SubtitleCountText = string.Empty;
@@ -1083,6 +1104,25 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         public TimeSpan Duration { get; init; }
         public string? Text { get; init; }
         public Bitmap? Image { get; init; }
+    }
+
+    // Populate preview rows from a staged in-memory subtitle.
+    private void AddTextCues(Subtitle sub)
+    {
+        for (var i = 0; i < sub.Paragraphs.Count; i++)
+        {
+            var p = sub.Paragraphs[i];
+            var cue = new MatroskaSubtitleCueDisplay()
+            {
+                Number = p.Number,
+                // Matroska WebVTT cues can carry leading blank lines (empty cue
+                // settings/identifier); strip them so the preview matches the editor.
+                Text = (p.Text ?? string.Empty).TrimStart(),
+                Show = TimeSpan.FromMilliseconds(p.StartTime.TotalMilliseconds),
+                Duration = TimeSpan.FromMilliseconds(p.EndTime.TotalMilliseconds - p.StartTime.TotalMilliseconds),
+            };
+            Rows.Add(cue);
+        }
     }
 
     internal void SelectAndScrollToRow(int index)
