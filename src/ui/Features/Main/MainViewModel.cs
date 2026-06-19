@@ -408,6 +408,7 @@ public partial class MainViewModel :
     [ObservableProperty] private bool _isWebVttBrowserPreviewVisible;
     [ObservableProperty] private bool _selectCurrentSubtitleWhilePlaying;
     [ObservableProperty] private bool _waveformCenter;
+    [ObservableProperty] private bool _keepCuesSorted;
     [ObservableProperty] private bool _isRightToLeftEnabled;
     [ObservableProperty] private bool _showAutoTranslateSelectedLines;
     [ObservableProperty] private bool _hasMultipleLinesSelected;
@@ -1027,6 +1028,7 @@ public partial class MainViewModel :
         ShowUpDownLabels = Se.Settings.Appearance.ShowUpDownLabels;
         SelectCurrentSubtitleWhilePlaying = Se.Settings.General.SelectCurrentSubtitleWhilePlaying;
         WaveformCenter = Se.Settings.Waveform.CenterVideoPosition;
+        KeepCuesSorted = Se.Settings.Waveform.KeepCuesSorted;
         EditTextBoxOriginal = new TextBoxWrapper(new TextBox());
         EditTextCharactersPerSecondOriginal = string.Empty;
         EditTextCharactersPerSecondBackgroundOriginal = Brushes.Transparent;
@@ -12701,7 +12703,10 @@ public partial class MainViewModel :
         }
     }
 
-    private void SortSubtitlesBy(Func<SubtitleLineViewModel, object> keySelector, string statusMessage)
+    private void SortSubtitlesBy(
+        Func<SubtitleLineViewModel, object> keySelector,
+        string statusMessage,
+        bool showStatus = true)
     {
         if (IsEmpty)
         {
@@ -12724,13 +12729,65 @@ public partial class MainViewModel :
             SelectAndScrollToRow(0);
         }
 
-        ShowStatus(statusMessage);
+        if (showStatus)
+        {
+            ShowStatus(statusMessage);
+        }
     }
 
     [RelayCommand]
     private void SortByStartTime()
     {
         SortSubtitlesBy(p => p.StartTime, Se.Language.Main.SortedByStartTime);
+    }
+
+    // True when cues are already in non-decreasing start-time order (ties allowed). O(n), zero
+    // allocation — the cheap guard that makes "keep cues sorted" a genuine no-op in the common case.
+    private static bool IsSortedByStart(System.Collections.Generic.IReadOnlyList<SubtitleLineViewModel> list)
+    {
+        for (var i = 1; i < list.Count; i++)
+        {
+            if (list[i].StartTime < list[i - 1].StartTime)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // "Keep cues sorted chronologically" (Se.Settings.Waveform.KeepCuesSorted): after an edit that can
+    // reorder cues, re-sort by start time. A true no-op (one O(n) scan; no allocation, mutation, or
+    // selection change) when already sorted. Change detection stays ON so the reorder is captured as one
+    // undoable step, coalesced with the triggering edit.
+    internal void AutoSortIfEnabled()
+    {
+        if (!Se.Settings.Waveform.KeepCuesSorted || IsEmpty)
+        {
+            return;
+        }
+
+        if (IsSortedByStart(Subtitles))
+        {
+            return;
+        }
+
+        // The sort reselects the cue (by reference), re-firing OnSelectedSubtitleChanged, which would
+        // consume the Escape-revert latch for a just-originated cue/batch. Preserve and restore it so a
+        // freshly inserted out-of-order cue can still be reverted with Escape after auto-sorting.
+        var newCue = _newCueJustCreated;
+        var batch = _originatedBatch;
+        var revSub = _escapeRevertSubtitle;
+        var revText = _escapeRevertText;
+        var revIsNew = _escapeRevertIsNewCue;
+
+        SortSubtitlesBy(p => p.StartTime, Se.Language.Main.SortedByStartTime, showStatus: false);
+
+        _newCueJustCreated = newCue;
+        _originatedBatch = batch;
+        _escapeRevertSubtitle = revSub;
+        _escapeRevertText = revText;
+        _escapeRevertIsNewCue = revIsNew;
     }
 
     [RelayCommand]
@@ -13291,6 +13348,7 @@ public partial class MainViewModel :
 
         // The Return path ALWAYS lands focus in the new cue's editor (regardless of the
         // GridFocusTextboxAfterInsertNew tool setting that InsertLine* honour) so the user can keep typing.
+        AutoSortIfEnabled(); // an Enter-inserted cue can overlap a neighbour and land out of order
         FocusEditTextBox();
     }
 
@@ -13434,6 +13492,7 @@ public partial class MainViewModel :
         _newCueJustCreated = true;
         Renumber();
         SelectAndScrollToRow(Math.Clamp(selectIndex, 0, Math.Max(0, Subtitles.Count - 1)));
+        AutoSortIfEnabled(); // an inserted cue can overlap a neighbour and land out of order
         _updateAudioVisualizer = true;
         FocusEditTextBox();
     }
@@ -17616,6 +17675,7 @@ public partial class MainViewModel :
             SelectAndScrollToRows(linesInserted);
         }
 
+        AutoSortIfEnabled(); // a pasted block can land out of order relative to existing cues
         _updateAudioVisualizer = true;
     }
 
@@ -17820,6 +17880,8 @@ public partial class MainViewModel :
 
             _updateAudioVisualizer = true;
         });
+
+        AutoSortIfEnabled(); // the edited cue can land before its predecessor
     }
 
     [RelayCommand]
@@ -17899,6 +17961,7 @@ public partial class MainViewModel :
         }
 
         _updateAudioVisualizer = true;
+        AutoSortIfEnabled(); // moving the start can reorder cues
     }
 
     [RelayCommand]
@@ -24060,6 +24123,7 @@ public partial class MainViewModel :
             Se.Settings.General.SelectCurrentSubtitleWhilePlaying = SelectCurrentSubtitleWhilePlaying;
             Se.Settings.Waveform.ShowToolbar = IsWaveformToolbarVisible;
             Se.Settings.Waveform.CenterVideoPosition = WaveformCenter;
+            Se.Settings.Waveform.KeepCuesSorted = KeepCuesSorted;
 
             UiUtil.SaveWindowPosition(Window);
             Se.Settings.General.UndockVideoControls = Se.Settings.General.RememberPositionAndSize && AreVideoControlsUndocked;
@@ -30640,6 +30704,7 @@ public partial class MainViewModel :
         {
             MakeSubtitleTextInfo(selectedSubtitle.Text, selectedSubtitle);
             MakeSubtitleTextInfoOriginal(selectedSubtitle.OriginalText, selectedSubtitle);
+            AutoSortIfEnabled(); // a start-time edit can move the cue past a neighbour
         });
     }
 
@@ -31161,6 +31226,15 @@ public partial class MainViewModel :
             Task.Delay(50);
             Se.Settings.Waveform.CenterVideoPosition = WaveformCenter;
         });
+    }
+
+    internal void KeepCuesSortedCheckedChanged()
+    {
+        Se.Settings.Waveform.KeepCuesSorted = KeepCuesSorted;
+        if (KeepCuesSorted)
+        {
+            AutoSortIfEnabled(); // sort straight away when the user turns the option on
+        }
     }
 
     internal void SubtitleGridOnDragOver(object? sender, DragEventArgs e)
