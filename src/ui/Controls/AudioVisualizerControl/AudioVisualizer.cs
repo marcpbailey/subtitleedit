@@ -1455,7 +1455,11 @@ public class AudioVisualizer : Control
         var previous = currentIndex > 0 ? _displayableParagraphs[currentIndex - 1] : null;
         var next = currentIndex < _displayableParagraphs.Count - 1 ? _displayableParagraphs[currentIndex + 1] : null;
 
-        if (_isShiftDown || Se.Settings.Waveform.AllowOverlap)
+        // Keep-cues-sorted implies free crossing — the whole point is to drag a cue past its neighbours so the
+        // list re-sorts — so it acts exactly like holding Shift (and matches the grid drag / URL drop, which
+        // never clamp). Without this, the default AllowOverlap=off would confine the cue between its neighbours
+        // and silently disable drag-to-reorder on the waveform.
+        if (_isShiftDown || Se.Settings.Waveform.AllowOverlap || Se.Settings.Waveform.KeepCuesSorted)
         {
             previous = null;
             next = null;
