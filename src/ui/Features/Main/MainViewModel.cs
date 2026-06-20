@@ -28768,6 +28768,51 @@ public partial class MainViewModel :
         }
     }
 
+    // The shared "insert before" anchor: the start time the FIRST/earliest of a set of cues being placed
+    // before `targetIndex` should take. Snug to the cue above (prev.End + minGap) when there's room, but never
+    // closer than one min-gap before the target — so the placed cue never shares the target's start time nor
+    // lands after it; in a tight or coincident gap the unavoidable overlap falls on the PREDECESSOR, and
+    // nothing existing is ever displaced. Floored at zero. `exclude` skips cues that are themselves being moved
+    // so the anchor is taken from a stationary cue. Both the grid group-move and the URL-drop insert call this,
+    // so the two placements are provably identical.
+    internal TimeSpan ComputeInsertBeforeAnchor(int targetIndex, ICollection<SubtitleLineViewModel>? exclude)
+    {
+        var minGap = TimeSpan.FromMilliseconds(Se.Settings.General.MinimumBetweenLines.GetMilliseconds());
+
+        SubtitleLineViewModel? prev = null;
+        for (var i = Math.Min(targetIndex, Subtitles.Count) - 1; i >= 0; i--)
+        {
+            if (exclude != null && exclude.Contains(Subtitles[i]))
+            {
+                continue; // skip cues that are themselves moving — anchor to a stationary one
+            }
+
+            prev = Subtitles[i];
+            break;
+        }
+
+        TimeSpan anchor;
+        if (targetIndex >= 0 && targetIndex < Subtitles.Count)
+        {
+            var beforeTarget = Subtitles[targetIndex].StartTime - minGap;
+            if (prev != null)
+            {
+                var snug = prev.EndTime + minGap;
+                anchor = snug < beforeTarget ? snug : beforeTarget; // snug to prev, but never past min-gap-before-target
+            }
+            else
+            {
+                anchor = beforeTarget; // dropping before the very first row
+            }
+        }
+        else
+        {
+            anchor = prev != null ? prev.EndTime + minGap : TimeSpan.Zero; // append past the last row / empty track
+        }
+
+        return anchor < TimeSpan.Zero ? TimeSpan.Zero : anchor; // 0-floor: never below zero
+    }
+
     // Move the current (possibly discontiguous) selection because the user dragged it onto another row.
     // KeepCuesSorted ON → retime: shift every moved cue by one delta (preserving each duration) so the
     // grabbed cue lands at the drop row's start time; overlaps are allowed and the re-sort may interleave
@@ -28810,18 +28855,13 @@ public partial class MainViewModel :
                 return; // timecodes are locked — a retime-move can't change times, so do nothing
             }
 
-            // "Insert before": anchor the EARLIEST selected cue one min-gap before the drop target — a clean,
-            // distinct time so nothing lands on the target's exact start — and translate the rest of the block
-            // rigidly so every cue's offset relative to the earliest cue is preserved. Anchoring on the earliest
-            // cue (not the grabbed one) makes the result independent of where in the selection the drag started.
-            var minGap = TimeSpan.FromMilliseconds(Se.Settings.General.MinimumBetweenLines.GetMilliseconds());
+            // "Insert before" (shared with URL-drop via ComputeInsertBeforeAnchor): anchor the EARLIEST
+            // selected cue at the common anchor, then translate the rest of the block rigidly so every cue's
+            // offset relative to the earliest is preserved. Anchoring on the earliest cue (not the grabbed one)
+            // makes the result independent of where in the selection the drag started. 'moving' is excluded so
+            // the anchor is taken from a stationary cue above the target, never one that is itself moving.
             var earliest = moving.OrderBy(c => c.StartTime).First();
-            var anchorStart = targetCue.StartTime - minGap;
-            if (anchorStart < TimeSpan.Zero)
-            {
-                anchorStart = TimeSpan.Zero; // 0-floor: never push a cue below zero (the 00:00:00 target edge)
-            }
-
+            var anchorStart = ComputeInsertBeforeAnchor(targetIndex, moving);
             var delta = anchorStart - earliest.StartTime;
             foreach (var cue in moving)
             {
