@@ -68,6 +68,7 @@ public static partial class InitListViewAndEditBox
                 vm.SubtitleGridDropHost.RemoveHandler(InputElement.PointerPressedEvent, vm.SubtitleGrid_PointerPressed);
                 vm.SubtitleGridDropHost.RemoveHandler(InputElement.PointerReleasedEvent, vm.SubtitleGrid_PointerReleased);
                 vm.SubtitleGridDropHost.RemoveHandler(InputElement.PointerMovedEvent, vm.SubtitleGrid_PointerMoved);
+                vm.SubtitleGridDropHost.RemoveHandler(InputElement.PointerCaptureLostEvent, vm.SubtitleGrid_PointerCaptureLost);
                 vm.SubtitleGridDropHost.ContextFlyout = null;
                 vm.SubtitleGridDropHost = null;
             }
@@ -1395,6 +1396,8 @@ public static partial class InitListViewAndEditBox
         dropHost.AddHandler(InputElement.PointerPressedEvent, vm.SubtitleGrid_PointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         dropHost.AddHandler(InputElement.PointerReleasedEvent, vm.SubtitleGrid_PointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         dropHost.AddHandler(InputElement.PointerMovedEvent, vm.SubtitleGrid_PointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        // End a row-move drag cleanly if its pointer capture is stolen (context menu / focus change).
+        dropHost.AddHandler(InputElement.PointerCaptureLostEvent, vm.SubtitleGrid_PointerCaptureLost, RoutingStrategies.Direct, handledEventsToo: true);
 
         // Edit area - restructured with time controls on left, multiline text on right
         var editGrid = new Grid
