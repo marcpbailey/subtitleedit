@@ -28572,13 +28572,19 @@ public partial class MainViewModel :
                         }
 
                         var grabPos = Subtitles.IndexOf(_moveRowGrabCue);
-                        // Land the dragged cue on the hovered cue's start, offset by a SINGLE TICK (100ns, far
-                        // below the millisecond display) in the travel direction. The sort compares StartTime
-                        // at full tick precision; the offset only breaks the exact tie that a stable sort would
-                        // otherwise keep in place (which would make a downward drag stick). Duration preserved.
-                        var nudge = moveIndex > grabPos ? TimeSpan.FromTicks(1) : TimeSpan.FromTicks(-1);
+                        // Land the dragged cue one MIN-GAP past the hovered cue in the travel direction — a
+                        // real, principled separation (the same quantum used everywhere else), not a hair's-
+                        // width tie-break, so the cue ends a clean min-gap from whatever it was dropped next to.
+                        // The offset also breaks the stable-sort tie that would otherwise make a drag stick.
+                        var minGap = TimeSpan.FromMilliseconds(Se.Settings.General.MinimumBetweenLines.GetMilliseconds());
+                        var newStart = hovered.StartTime + (moveIndex > grabPos ? minGap : -minGap);
+                        if (newStart < TimeSpan.Zero)
+                        {
+                            newStart = TimeSpan.Zero; // 0-floor: never below zero (dragging up past the first cue)
+                        }
+
                         var duration = _moveRowGrabCue.EndTime - _moveRowGrabCue.StartTime;
-                        _moveRowGrabCue.SetStartTimeOnly(hovered.StartTime + nudge);
+                        _moveRowGrabCue.SetStartTimeOnly(newStart);
                         _moveRowGrabCue.EndTime = _moveRowGrabCue.StartTime + duration;
                         _moveRowLastTargetCue = hovered;
                         _moveRowLiveRetimed = true;
