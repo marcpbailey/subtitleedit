@@ -28572,38 +28572,25 @@ public partial class MainViewModel :
                         }
 
                         var grabPos = Subtitles.IndexOf(_moveRowGrabCue);
-                        // Land the dragged cue on the hovered cue's start, nudged one tick in the travel
-                        // direction so it sorts just PAST the hovered cue (an exact tie would make a downward
-                        // drag stick). Duration is preserved.
-                        var nudge = moveIndex > grabPos ? 1.0 : -1.0;
+                        // Land the dragged cue on the hovered cue's start, offset by a SINGLE TICK (100ns, far
+                        // below the millisecond display) in the travel direction. The sort compares StartTime
+                        // at full tick precision; the offset only breaks the exact tie that a stable sort would
+                        // otherwise keep in place (which would make a downward drag stick). Duration preserved.
+                        var nudge = moveIndex > grabPos ? TimeSpan.FromTicks(1) : TimeSpan.FromTicks(-1);
                         var duration = _moveRowGrabCue.EndTime - _moveRowGrabCue.StartTime;
-                        _moveRowGrabCue.SetStartTimeOnly(hovered.StartTime + TimeSpan.FromMilliseconds(nudge));
+                        _moveRowGrabCue.SetStartTimeOnly(hovered.StartTime + nudge);
                         _moveRowGrabCue.EndTime = _moveRowGrabCue.StartTime + duration;
                         _moveRowLastTargetCue = hovered;
                         _moveRowLiveRetimed = true;
 
-                        // Reposition ONLY the dragged cue to its sorted slot via an incremental Move (the rest
-                        // of the list is already sorted). Move raises a single CollectionChanged.Move, so the
-                        // grid slides one row instead of rebuilding — smooth, and the dragged cue stays selected
-                        // (its instance is preserved). No deferred reselect, no ItemsSource detach.
-                        if (grabPos >= 0)
-                        {
-                            var to = 0;
-                            for (var i = 0; i < Subtitles.Count; i++)
-                            {
-                                if (i != grabPos && Subtitles[i].StartTime < _moveRowGrabCue.StartTime)
-                                {
-                                    to++;
-                                }
-                            }
-
-                            if (to != grabPos)
-                            {
-                                Subtitles.Move(grabPos, to);
-                                Renumber();
-                            }
-                        }
-
+                        // Re-sort so the grid visibly REORDERS the rows mid-drag. Avalonia's DataGrid doesn't
+                        // physically move realized rows on a CollectionChanged.Move (the data reorders but the
+                        // rows don't), so the row must re-sort the way the waveform-drag commit does: the
+                        // ItemsSource detach/reattach inside ReplaceSubtitles forces a full row redraw. Pin the
+                        // selection to the dragged cue first so the sort reselects IT (not row 0, which the
+                        // re-sort would otherwise fall back to if the selection were momentarily cleared).
+                        SelectedSubtitle = _moveRowGrabCue;
+                        AutoSortIfEnabled();
                         _updateAudioVisualizer = true;
                     }
                 }
