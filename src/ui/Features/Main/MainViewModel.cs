@@ -28307,8 +28307,7 @@ public partial class MainViewModel :
     private int _moveRowLastTargetIndex = -1;
     private SubtitleLineViewModel? _moveRowGrabCue;       // the dragged cue, tracked by identity across re-sorts
     private SubtitleLineViewModel? _moveRowLastTargetCue; // last existing cue a live retime snapped to (anchor by identity, not index)
-    private bool _moveRowSingleCue;                       // captured at grab: a one-row drag is eligible for live retime
-    private bool _moveRowMulti;                           // captured at grab: a multi-row drag (Count>1), eligible for live retime
+    private bool _moveRowMulti;                           // captured at grab: a multi-row drag (Count>1); single is just !_moveRowMulti
     private List<SubtitleLineViewModel> _moveRowMovingCues = new(); // fixed-membership live set (by identity), valid across re-sorts
     private bool _moveRowLiveRetimed;                     // a live retime was applied → release skips the retime-on-drop path
     private bool _moveRowChangeDetectionPaused;           // undo poll-timer suspended for the whole gesture (one net step)
@@ -28432,8 +28431,7 @@ public partial class MainViewModel :
                     _moveRowPotential = true;
                     _moveRowGrabIndex = rowIndex;
                     _moveRowGrabCue = Subtitles[rowIndex]; // track by identity; the index shifts as the list re-sorts
-                    _moveRowSingleCue = SubtitleGrid.SelectedItems.Count == 1; // a one-row drag retimes live
-                    _moveRowMulti = SubtitleGrid.SelectedItems.Count > 1;       // a multi-row drag retimes live too
+                    _moveRowMulti = SubtitleGrid.SelectedItems.Count > 1;       // single (Count==1) is just !_moveRowMulti
                     if (_moveRowMulti)
                     {
                         // Snapshot the moving set by identity ONCE — reading SelectedItems mid-drag is unreliable
@@ -28537,7 +28535,6 @@ public partial class MainViewModel :
         _moveRowLastTargetIndex = -1;
         _moveRowGrabCue = null;
         _moveRowLastTargetCue = null;
-        _moveRowSingleCue = false;
         _moveRowMulti = false;
         _moveRowMovingCues = new List<SubtitleLineViewModel>();
         _moveRowLiveRetimed = false;
@@ -28582,11 +28579,21 @@ public partial class MainViewModel :
         _updateAudioVisualizer = true;
     }
 
-    // Live row-move retime for the cue(s) being dragged, fired once per newly-crossed stationary cue (the
-    // _moveRowLastTargetCue identity throttle). Single- and multi-cue share the undo bracket, the duration-
-    // preserving translate, and the synchronous re-sort + group re-select; they diverge ONLY on the anchor:
-    // single uses hovered.StartTime ± minGap (its shipped feel), multi uses ComputeInsertBeforeAnchor — the
-    // exact rule the on-drop path uses — so the live preview matches the drop result.
+    // The start time the GRABBED cue should take to sit one min-gap PAST the target cue in the drag direction
+    // (after it when dragging down, before it when dragging up). 0-floored. Single- and multi-cue, live and
+    // on-drop, all anchor through this so the feel is identical everywhere.
+    private TimeSpan TravelDirectionGrabStart(SubtitleLineViewModel target, bool draggingDown)
+    {
+        var minGap = TimeSpan.FromMilliseconds(Se.Settings.General.MinimumBetweenLines.GetMilliseconds());
+        var start = target.StartTime + (draggingDown ? minGap : -minGap);
+        return start < TimeSpan.Zero ? TimeSpan.Zero : start;
+    }
+
+    // Live row-move retime for the cue(s) being dragged, fired once per newly-crossed STATIONARY cue (the
+    // _moveRowLastTargetCue identity throttle). Unified single + multi: anchor the GRABBED cue one min-gap past
+    // the hovered stationary cue in the travel direction, then translate the whole moving block by that one
+    // delta (offsets preserved). A dead-zone scan skips rows that belong to the block itself (after the block
+    // re-sorts under the pointer) so the drag never freezes; dragging down past the last cue lands at the end.
     private void ApplyMoveRowLiveRetime(int moveIndex)
     {
         if (!_moveRowActive
@@ -28599,72 +28606,54 @@ public partial class MainViewModel :
             return;
         }
 
-        var hovered = Subtitles[moveIndex];
-
-        if (_moveRowSingleCue)
+        var grabPos = Subtitles.IndexOf(_moveRowGrabCue);
+        if (grabPos < 0 || moveIndex == grabPos)
         {
-            if (ReferenceEquals(hovered, _moveRowGrabCue) || ReferenceEquals(hovered, _moveRowLastTargetCue))
-            {
-                return;
-            }
-
-            if (!_moveRowChangeDetectionPaused)
-            {
-                _undoRedoManager.StopChangeDetection();
-                _moveRowChangeDetectionPaused = true;
-            }
-
-            var grabPos = Subtitles.IndexOf(_moveRowGrabCue);
-            var minGap = TimeSpan.FromMilliseconds(Se.Settings.General.MinimumBetweenLines.GetMilliseconds());
-            var newStart = hovered.StartTime + (moveIndex > grabPos ? minGap : -minGap);
-            if (newStart < TimeSpan.Zero)
-            {
-                newStart = TimeSpan.Zero; // 0-floor (dragging up past the first cue)
-            }
-
-            var duration = _moveRowGrabCue.EndTime - _moveRowGrabCue.StartTime;
-            _moveRowGrabCue.SetStartTimeOnly(newStart);
-            _moveRowGrabCue.EndTime = _moveRowGrabCue.StartTime + duration;
-            _moveRowLastTargetCue = hovered;
-            _moveRowLiveRetimed = true;
-
-            ResortAndReselectGroupLive(new[] { _moveRowGrabCue }, _moveRowGrabCue);
-            return;
+            return; // hovering the grabbed cue's own row — no direction, nothing to do
         }
 
-        if (_moveRowMulti && _moveRowMovingCues.Count > 0)
+        var draggingDown = moveIndex > grabPos;
+
+        // The moving block (single-cue is a block of one). Resolve the hovered row to the nearest STATIONARY
+        // cue in the travel direction — skipping the block's own rows so a pointer over the block (it teleports
+        // under the cursor after each re-sort) keeps advancing instead of dead-zoning.
+        var moving = _moveRowMulti ? (IReadOnlyList<SubtitleLineViewModel>)_moveRowMovingCues : new[] { _moveRowGrabCue };
+        var step = draggingDown ? 1 : -1;
+        var hoverIndex = moveIndex;
+        while (hoverIndex >= 0 && hoverIndex < Subtitles.Count && moving.Contains(Subtitles[hoverIndex]))
         {
-            // Never anchor to the last target OR to ANY moving cue — a moving cue can be the hovered row after
-            // the block re-sorts beneath the pointer. This generalises the single-cue ReferenceEquals skip.
-            if (ReferenceEquals(hovered, _moveRowLastTargetCue) || _moveRowMovingCues.Contains(hovered))
-            {
-                return;
-            }
-
-            if (!_moveRowChangeDetectionPaused)
-            {
-                _undoRedoManager.StopChangeDetection();
-                _moveRowChangeDetectionPaused = true;
-            }
-
-            // Same rule as the drop (MoveSelectedCuesToRow): anchor the EARLIEST selected cue via the shared
-            // insert-before helper (moving set excluded, so the anchor is a stationary cue), then translate the
-            // whole block by ONE constant delta — relative offsets preserved.
-            var earliest = _moveRowMovingCues.OrderBy(c => c.StartTime).First();
-            var anchorStart = ComputeInsertBeforeAnchor(moveIndex, _moveRowMovingCues);
-            var delta = anchorStart - earliest.StartTime;
-            foreach (var cue in _moveRowMovingCues)
-            {
-                var dur = cue.EndTime - cue.StartTime;
-                cue.SetStartTimeOnly(cue.StartTime + delta);
-                cue.EndTime = cue.StartTime + dur; // translate, not stretch
-            }
-
-            _moveRowLastTargetCue = hovered;
-            _moveRowLiveRetimed = true;
-
-            ResortAndReselectGroupLive(_moveRowMovingCues, _moveRowGrabCue);
+            hoverIndex += step;
         }
+
+        if (hoverIndex < 0 || hoverIndex >= Subtitles.Count)
+        {
+            return; // no stationary cue beyond the block in this direction — already at that end
+        }
+
+        var hovered = Subtitles[hoverIndex];
+        if (ReferenceEquals(hovered, _moveRowLastTargetCue))
+        {
+            return; // already snapped to this stationary cue
+        }
+
+        if (!_moveRowChangeDetectionPaused)
+        {
+            _undoRedoManager.StopChangeDetection();
+            _moveRowChangeDetectionPaused = true;
+        }
+
+        var delta = TravelDirectionGrabStart(hovered, draggingDown) - _moveRowGrabCue.StartTime;
+        foreach (var cue in moving)
+        {
+            var dur = cue.EndTime - cue.StartTime;
+            cue.SetStartTimeOnly(cue.StartTime + delta);
+            cue.EndTime = cue.StartTime + dur; // translate, not stretch
+        }
+
+        _moveRowLastTargetCue = hovered;
+        _moveRowLiveRetimed = true;
+
+        ResortAndReselectGroupLive(moving, _moveRowGrabCue);
     }
 
     public void SubtitleGrid_PointerMoved(object? sender, PointerEventArgs e)
