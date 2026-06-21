@@ -28556,8 +28556,15 @@ public partial class MainViewModel :
                 SubtitleGrid.SelectedItems.Add(cue);
             }
 
-            SelectedSubtitle = primary;
-            SelectedSubtitleIndex = Subtitles.IndexOf(primary);
+            // Only pin the primary for a SINGLE-cue group. Assigning SelectedItem/SelectedSubtitle is a
+            // single-select operation in Avalonia — doing it for a multi group collapses the highlight to that
+            // one row. For a group the grid keeps the primary internally (matching the proven MoveSelectedCues-
+            // ToRow re-select, which never sets it).
+            if (group.Count == 1)
+            {
+                SelectedSubtitle = primary;
+                SelectedSubtitleIndex = Subtitles.IndexOf(primary);
+            }
         });
 
         _updateAudioVisualizer = true;
@@ -28931,6 +28938,8 @@ public partial class MainViewModel :
                     // whole moving group; single settles on the one grabbed cue.
                     if (multi && movingSnapshot.Count > 0)
                     {
+                        // Just re-add the group — do NOT set SelectedSubtitle/SelectedItem, which is a single-
+                        // select assignment in Avalonia and would collapse the highlight to one row.
                         BatchGridSelection(movingSnapshot.Count > GridSelectionDetachThreshold, () =>
                         {
                             SubtitleGrid.SelectedItems.Clear();
@@ -28938,8 +28947,6 @@ public partial class MainViewModel :
                             {
                                 SubtitleGrid.SelectedItems.Add(cue);
                             }
-
-                            SelectedSubtitle = grabCue;
                         });
                     }
                     else
