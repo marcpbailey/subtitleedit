@@ -32,6 +32,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="..\libse\Files\sample_MKV_SRT.mkv" Link="sample_MKV_SRT.mkv" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Files\00_02_09_640__00_02_16_920.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

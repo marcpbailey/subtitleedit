@@ -302,11 +302,12 @@ public sealed class MkvContainerDocument : IContainerDocument
         EnsureNotDisposed();
         _lastError = null;
 
-        // Fire TrackAboutToSave for every dirty track (cancellable).
-        foreach (var track in _subtitleTracks.Where(t => t.IsDirty && !t.IsDeleted))
+        // Fire pre-save notifications before any remux work. Added tracks use their staged
+        // content even though they have not yet acquired a working buffer.
+        var tracksToSave = GetTracksToSave();
+        foreach (var item in tracksToSave)
         {
-            if (!_buffers.TryGetValue(track.TrackNumber, out var buf)) continue;
-            var args = new TrackAboutToSaveEventArgs(track, buf.Subtitle);
+            var args = new TrackAboutToSaveEventArgs(item.track, item.subtitle);
             TrackAboutToSave?.Invoke(this, args);
             if (args.Cancel) return false;
         }
@@ -335,6 +336,11 @@ public sealed class MkvContainerDocument : IContainerDocument
             throw;
         }
 
+        foreach (var item in GetTracksReplaced())
+        {
+            FireTrackReplaced(item.track, item.subtitle);
+        }
+
         // Clear dirty flags and staged ops after a successful save.
         CommitStagedOps();
         _isNew = false; // the file now exists; subsequent saves remux against it
@@ -349,6 +355,18 @@ public sealed class MkvContainerDocument : IContainerDocument
             throw new ArgumentException("destinationPath must not be empty.", nameof(destinationPath));
         EnsureNotDisposed();
         _lastError = null;
+
+        // Save As has the same cancellable pre-save contract as Save. This happens before any
+        // temporary output is created, so cancellation leaves both source and destination intact.
+        var tracksToSave = GetTracksToSave();
+        foreach (var item in tracksToSave)
+        {
+            var args = new TrackAboutToSaveEventArgs(item.track, item.subtitle);
+            TrackAboutToSave?.Invoke(this, args);
+            if (args.Cancel) return false;
+        }
+
+        var tracksReplaced = GetTracksReplaced();
 
         destinationPath = Path.GetFullPath(destinationPath);
         var dir = Path.GetDirectoryName(destinationPath)!;
@@ -375,6 +393,15 @@ public sealed class MkvContainerDocument : IContainerDocument
             throw;
         }
 
+        foreach (var item in tracksReplaced)
+        {
+            FireTrackReplaced(item.track, item.subtitle);
+        }
+
+        // Clear the in-memory dirty/staged state, same as SaveAsync — the bytes are now on disk.
+        // (Our Save As flow reopens the new file fresh, but the document object should still report
+        // a clean, consistent state to any caller that keeps using it.)
+        CommitStagedOps();
         DocumentSaved?.Invoke(this, new DocumentSavedEventArgs(destinationPath));
         return true;
     }
@@ -845,6 +872,58 @@ public sealed class MkvContainerDocument : IContainerDocument
                 _rawBytes[kv.Key] = codec.Serialize(kv.Value.Subtitle);
             kv.Value.IsDirty = false;
         }
+    }
+
+    // Return the content-bearing operations in document order. Save and Save As share this list
+    // so their pre-save notifications cannot drift apart; staged additions are included even
+    // before they have been opened in the editor.
+    private List<(ContainerTrackInfo track, Subtitle subtitle)> GetTracksToSave()
+    {
+        var result = new List<(ContainerTrackInfo track, Subtitle subtitle)>();
+        foreach (var track in _subtitleTracks.Where(t => !t.IsDeleted))
+        {
+            if (_buffers.TryGetValue(track.TrackNumber, out var buffer) && buffer.IsDirty)
+            {
+                result.Add((track, buffer.Subtitle));
+                continue;
+            }
+
+            var add = _staged.OfType<StagedTrackOperation.Add>()
+                .FirstOrDefault(op => op.Track.TrackNumber == track.TrackNumber);
+            if (add != null)
+            {
+                result.Add((track, add.Content));
+                continue;
+            }
+
+            var replace = _staged.OfType<StagedTrackOperation.Replace>()
+                .FirstOrDefault(op => op.Track.TrackNumber == track.TrackNumber);
+            if (replace != null)
+            {
+                result.Add((track, replace.Content));
+            }
+        }
+
+        return result;
+    }
+
+    private List<(ContainerTrackInfo track, Subtitle subtitle)> GetTracksReplaced()
+    {
+        var result = new List<(ContainerTrackInfo track, Subtitle subtitle)>();
+        foreach (var item in GetTracksToSave())
+        {
+            var track = item.track;
+            var contentChanged = track.IsAdded ||
+                (track.IsDirty && _buffers.TryGetValue(track.TrackNumber, out var buffer) && buffer.IsDirty) ||
+                _staged.Any(op => op is StagedTrackOperation.Replace replace &&
+                                  replace.Track.TrackNumber == track.TrackNumber);
+            if (contentChanged)
+            {
+                result.Add(item);
+            }
+        }
+
+        return result;
     }
 
     private void RemoveStagedForTrack(int trackNumber)
