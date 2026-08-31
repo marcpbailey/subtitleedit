@@ -223,6 +223,7 @@ public partial class MainViewModel :
     private string? _escapeRevertText;
     private bool _escapeRevertIsNewCue;
     private bool _newCueJustCreated;
+    private List<SubtitleLineViewModel>? _originatedBatch;
     [ObservableProperty] private int? _selectedSubtitleIndex;
 
     [ObservableProperty] private string _editText;
@@ -13260,8 +13261,13 @@ public partial class MainViewModel :
         _escapeRevertText = null;
         _escapeRevertIsNewCue = false;
 
-        var idx = Subtitles.IndexOf(cue);
-        if (idx < 0)
+        var batch = _originatedBatch != null && _originatedBatch.Contains(cue)
+            ? _originatedBatch.Where(c => Subtitles.Contains(c)).ToList()
+            : new List<SubtitleLineViewModel> { cue };
+        _originatedBatch = null;
+
+        var indices = batch.Select(c => Subtitles.IndexOf(c)).Where(i => i >= 0).OrderBy(i => i).ToList();
+        if (indices.Count == 0)
         {
             EditTextBox.ClearSelection();
             FocusSubtitleGrid();
@@ -13270,9 +13276,13 @@ public partial class MainViewModel :
 
         _subtitleGridSelectionChangedSkip = true;
         _undoRedoManager.StopChangeDetection();
+        var firstIdx = indices[0];
         try
         {
-            Subtitles.RemoveAt(idx);
+            foreach (var i in indices.OrderByDescending(x => x))
+            {
+                Subtitles.RemoveAt(i);
+            }
             Renumber();
         }
         finally
@@ -13280,7 +13290,7 @@ public partial class MainViewModel :
             _subtitleGridSelectionChangedSkip = false;
             if (Subtitles.Count > 0)
             {
-                SelectAndScrollToRow(Math.Clamp(idx, 0, Subtitles.Count - 1));
+                SelectAndScrollToRow(Math.Clamp(firstIdx, 0, Subtitles.Count - 1));
             }
             else
             {
@@ -13294,6 +13304,16 @@ public partial class MainViewModel :
 
         EditTextBox.ClearSelection();
         FocusSubtitleGrid();
+    }
+
+    public void MarkOriginatedBatch(List<SubtitleLineViewModel> cues, int selectIndex)
+    {
+        _originatedBatch = cues != null && cues.Count > 1 ? cues : null;
+        _newCueJustCreated = true;
+        Renumber();
+        SelectAndScrollToRow(Math.Clamp(selectIndex, 0, Math.Max(0, Subtitles.Count - 1)));
+        _updateAudioVisualizer = true;
+        FocusEditTextBox();
     }
 
     [RelayCommand]
