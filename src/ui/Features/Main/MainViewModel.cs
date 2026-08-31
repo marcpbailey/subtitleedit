@@ -22128,7 +22128,7 @@ public partial class MainViewModel :
         {
             var target = subtitleList.FirstOrDefault(t => t.IsDefault) ?? subtitleList[0];
             await OpenMatroskaTrackDirect(target, matroska, fileName);
-            return;
+            return true;
         }
 
         if (subtitleList.Count > 1)
