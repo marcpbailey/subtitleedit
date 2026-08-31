@@ -28622,6 +28622,35 @@ public partial class MainViewModel :
         }
     }
 
+    internal TimeSpan ComputeInsertBeforeAnchor(int targetIndex, ICollection<SubtitleLineViewModel>? exclude)
+    {
+        var minGap = TimeSpan.FromMilliseconds(Se.Settings.General.MinimumBetweenLines.GetMilliseconds());
+        SubtitleLineViewModel? prev = null;
+        for (var i = Math.Min(targetIndex, Subtitles.Count) - 1; i >= 0; i--)
+        {
+            if (exclude != null && exclude.Contains(Subtitles[i]))
+            {
+                continue;
+            }
+
+            prev = Subtitles[i];
+            break;
+        }
+
+        TimeSpan anchor;
+        if (targetIndex >= 0 && targetIndex < Subtitles.Count)
+        {
+            var beforeTarget = Subtitles[targetIndex].StartTime - minGap;
+            anchor = prev == null ? beforeTarget : Math.Min(prev.EndTime + minGap, beforeTarget);
+        }
+        else
+        {
+            anchor = prev != null ? prev.EndTime + minGap : TimeSpan.Zero;
+        }
+
+        return anchor < TimeSpan.Zero ? TimeSpan.Zero : anchor;
+    }
+
     // Move the current (possibly discontiguous) selection because the user dragged it onto another row.
     // KeepCuesSorted ON → retime: shift every moved cue by one delta (preserving each duration) so the
     // grabbed cue lands at the drop row's start time; overlaps are allowed and the re-sort may interleave
@@ -28664,7 +28693,9 @@ public partial class MainViewModel :
                 return; // timecodes are locked — a retime-move can't change times, so do nothing
             }
 
-            var delta = targetCue.StartTime - grabCue.StartTime;
+            var earliest = moving.OrderBy(c => c.StartTime).First();
+            var anchorStart = ComputeInsertBeforeAnchor(targetIndex, moving);
+            var delta = anchorStart - earliest.StartTime;
             foreach (var cue in moving)
             {
                 var duration = cue.EndTime - cue.StartTime;
