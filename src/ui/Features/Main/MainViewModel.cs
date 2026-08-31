@@ -27596,6 +27596,7 @@ public partial class MainViewModel :
     private bool _moveRowActive;
     private bool _moveRowSuppressed;
     private int _moveRowGrabIndex = -1;
+    private int _moveRowLastPointerIndex = -1;
 
     /// <summary>
     /// Applies a drag-select range from <see cref="TableViewDragSelect"/> - the moving
@@ -27622,6 +27623,7 @@ public partial class MainViewModel :
         _moveRowActive = false;
         _moveRowSuppressed = false;
         _moveRowGrabIndex = -1;
+        _moveRowLastPointerIndex = -1;
         IsSubtitleGridFlyoutHeaderVisible = false;
 
         if (sender is Control { ContextFlyout: not null } control)
@@ -27755,12 +27757,14 @@ public partial class MainViewModel :
             var moveIndex = GetDataGridRowIndexFromPoint(e.GetPosition(SubtitleGrid));
             if (moveIndex >= 0 && moveIndex != _moveRowGrabIndex)
             {
+                _moveRowLastPointerIndex = moveIndex;
                 if (!_moveRowActive && sender is Control moveControl)
                 {
                     e.Pointer.Capture(moveControl); // track the drag past the grabbed row
                 }
 
                 _moveRowActive = true;
+                SubtitleGrid.ScrollIntoView(Subtitles[moveIndex], null);
             }
 
             e.Handled = true;
@@ -27874,6 +27878,7 @@ public partial class MainViewModel :
             _moveRowActive = false;
             _moveRowSuppressed = false;
             _moveRowGrabIndex = -1;
+            _moveRowLastPointerIndex = -1;
             e.Pointer.Capture(null);
 
             if (active)
