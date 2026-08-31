@@ -135,6 +135,7 @@ public partial class SettingsViewModel : ObservableObject
         ? Se.Language.Options.Settings.MinGapFrames
         : Se.Language.Options.Settings.MinGapMs;
     [ObservableProperty] private bool _textBoxLimitNewLines;
+    [ObservableProperty] private bool _createCuesByTypingWhenTimelineRangeSelected;
     [ObservableProperty] private bool _autoSave;
     [ObservableProperty] private bool _autoBackupOn;
     [ObservableProperty] private int? _autoBackupIntervalMinutes;
@@ -797,6 +798,7 @@ public partial class SettingsViewModel : ObservableObject
         // temporarily, and that must not stick just because the settings dialog was OK'ed.
         UseFrameMode = general.UseFrameModePersisted;
         TextBoxLimitNewLines = general.SubtitleTextBoxLimitNewLines;
+        CreateCuesByTypingWhenTimelineRangeSelected = general.CreateCuesByTypingWhenTimelineRangeSelected;
         NewEmptyDefaultMs = general.NewEmptyDefaultMs;
         TimeCodeUpDownStepMs = general.TimeCodeUpDownStepMs;
         PromptBeforeDelete = general.PromptBeforeDelete;
@@ -1748,6 +1750,7 @@ public partial class SettingsViewModel : ObservableObject
 
         general.UseFrameMode = UseFrameMode;
         general.SubtitleTextBoxLimitNewLines = TextBoxLimitNewLines;
+        general.CreateCuesByTypingWhenTimelineRangeSelected = CreateCuesByTypingWhenTimelineRangeSelected;
         general.NewEmptyDefaultMs = NewEmptyDefaultMs ?? general.NewEmptyDefaultMs;
         general.TimeCodeUpDownStepMs = TimeCodeUpDownStepMs ?? general.TimeCodeUpDownStepMs;
         general.PromptBeforeDelete = PromptBeforeDelete;
