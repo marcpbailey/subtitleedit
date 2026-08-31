@@ -3,5 +3,5 @@
 public enum SubtitleEnterKeyActionType
 {
     GoToSubtitleAndSetVideoPosition,
-    GoToNextLine,    
+    GoToNextLine,
 }
