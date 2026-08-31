@@ -220,6 +220,11 @@ public partial class MainViewModel :
     [ObservableProperty] private ObservableCollection<SubtitleLineViewModel> _subtitles;
     [ObservableProperty] private SubtitleLineViewModel? _selectedSubtitle;
     private List<SubtitleLineViewModel>? _selectedSubtitles;
+    // Undo scope for Escape-revert: the cue and text captured when the cue was selected.
+    private SubtitleLineViewModel? _escapeRevertSubtitle;
+    private string? _escapeRevertText;
+    private bool _escapeRevertIsNewCue;
+    private bool _newCueJustCreated;
     [ObservableProperty] private int? _selectedSubtitleIndex;
 
     [ObservableProperty] private string _editText;
@@ -13608,6 +13613,69 @@ public partial class MainViewModel :
         {
             FocusEditTextBox();
         }
+    }
+
+    private void HandleEditorEscape()
+    {
+        var revert = Se.Settings.General.SubtitleTextBoxEscapeAction == SubtitleTextBoxEscapeKeyActionType.RevertText.ToString();
+        var matchesEditedCue = _escapeRevertSubtitle != null && ReferenceEquals(SelectedSubtitle, _escapeRevertSubtitle);
+
+        if (revert && matchesEditedCue && _escapeRevertIsNewCue)
+        {
+            DeleteCueFromRevert(_escapeRevertSubtitle!);
+            return;
+        }
+
+        if (revert && matchesEditedCue && _escapeRevertText != null)
+        {
+            EditTextBox.Text = _escapeRevertText;
+            _escapeRevertSubtitle.Text = _escapeRevertText;
+        }
+
+        EditTextBox.ClearSelection();
+        FocusSubtitleGrid();
+    }
+
+    private void DeleteCueFromRevert(SubtitleLineViewModel cue)
+    {
+        _escapeRevertSubtitle = null;
+        _escapeRevertText = null;
+        _escapeRevertIsNewCue = false;
+
+        var idx = Subtitles.IndexOf(cue);
+        if (idx < 0)
+        {
+            EditTextBox.ClearSelection();
+            FocusSubtitleGrid();
+            return;
+        }
+
+        _subtitleGridSelectionChangedSkip = true;
+        _undoRedoManager.StopChangeDetection();
+        try
+        {
+            Subtitles.RemoveAt(idx);
+            Renumber();
+        }
+        finally
+        {
+            _subtitleGridSelectionChangedSkip = false;
+            if (Subtitles.Count > 0)
+            {
+                SelectAndScrollToRow(Math.Clamp(idx, 0, Subtitles.Count - 1));
+            }
+            else
+            {
+                SelectedSubtitle = null;
+                SelectedSubtitleIndex = null;
+            }
+
+            _undoRedoManager.StartChangeDetection();
+            _updateAudioVisualizer = true;
+        }
+
+        EditTextBox.ClearSelection();
+        FocusSubtitleGrid();
     }
 
     [RelayCommand]
@@ -27753,6 +27821,14 @@ public partial class MainViewModel :
 
                 if (_shortcutManager.TryGetSingleActiveKey(out var key))
                 {
+                    if (EditTextBox.IsFocused && key == Key.Escape &&
+                        keyEventArgs.KeyModifiers == KeyModifiers.None)
+                    {
+                        keyEventArgs.Handled = true;
+                        HandleEditorEscape();
+                        return;
+                    }
+
                     if (EditTextBox.IsFocused && key == Key.Return &&
                         keyEventArgs.KeyModifiers == KeyModifiers.None)
                     {
@@ -29726,6 +29802,10 @@ public partial class MainViewModel :
         {
             _teletextLineCountSubtitleId = value.Id;
             _teletextLineCountLastSeen = (value.Text ?? string.Empty).SplitToLines().Count;
+            _escapeRevertSubtitle = value;
+            _escapeRevertIsNewCue = _newCueJustCreated;
+            _escapeRevertText = _newCueJustCreated ? string.Empty : value.Text ?? string.Empty;
+            _newCueJustCreated = false;
         }
     }
 
