@@ -171,7 +171,6 @@ using Nikse.SubtitleEdit.Features.Video.TextToSpeech.ReviewSpeech;
 using Nikse.SubtitleEdit.Features.Video.TextToSpeech.VoiceCloneConsent;
 using Nikse.SubtitleEdit.Features.Video.TransparentSubtitles;
 using Nikse.SubtitleEdit.Features.WebVtt;
-using Nikse.SubtitleEdit.Containers;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
 using static Nikse.SubtitleEdit.Logic.FindService;
@@ -219,17 +218,6 @@ public partial class MainViewModel :
     [ObservableProperty] private ObservableCollection<SubtitleLineViewModel> _subtitles;
     [ObservableProperty] private SubtitleLineViewModel? _selectedSubtitle;
     private List<SubtitleLineViewModel>? _selectedSubtitles;
-    // Undo scope for "Pressing Escape while editing a cue → reverts the cue text": the cue and its
-    // text captured when the cue was selected/entered.
-    private SubtitleLineViewModel? _escapeRevertSubtitle;
-    private string? _escapeRevertText;
-    private bool _escapeRevertIsNewCue;
-    // Set by the Enter-insert and timeline-typing paths so the next selected-cue snapshot is marked as a
-    // newly-originated cue (Escape-revert deletes it rather than reverting its text).
-    private bool _newCueJustCreated;
-    // A multi-insert (e.g. dropping several URLs at once) originates a BATCH of cues; Escape-revert then
-    // deletes the whole batch, not just the focused cue. Held while one of its cues stays selected.
-    private List<SubtitleLineViewModel>? _originatedBatch;
     [ObservableProperty] private int? _selectedSubtitleIndex;
 
     [ObservableProperty] private string _editText;
@@ -408,7 +396,6 @@ public partial class MainViewModel :
     [ObservableProperty] private bool _isWebVttBrowserPreviewVisible;
     [ObservableProperty] private bool _selectCurrentSubtitleWhilePlaying;
     [ObservableProperty] private bool _waveformCenter;
-    [ObservableProperty] private bool _keepCuesSorted;
     [ObservableProperty] private bool _isRightToLeftEnabled;
     [ObservableProperty] private bool _showAutoTranslateSelectedLines;
     [ObservableProperty] private bool _hasMultipleLinesSelected;
@@ -644,13 +631,6 @@ public partial class MainViewModel :
     private long _lastKeyPressedMs;
     private bool _loading;
     private bool _opening;
-    // Dedupe state for the macOS launch double-open (a launched-with file arrives via BOTH
-    // the CLI argument AND the "open file" activation event, which re-fires on every focus).
-    // _openingFileName marks the file whose open is in flight; _openMatroskaFileName marks
-    // the currently-open Matroska container — set synchronously before the async track
-    // picker is posted, so it survives past the open and dedupes the picker storm.
-    private string? _openingFileName;
-    private string? _openMatroskaFileName;
     private PointerEventArgs? _lastTextEditorPointerArgs;
     private string? _textBoxLookUpWord;
     private PointerEventArgs? _lastSubtitleGridPointerArgs;
@@ -788,11 +768,6 @@ public partial class MainViewModel :
     private readonly IPluginRunner _pluginRunner;
     private readonly IYtDlpDownloadService _ytDlpDownloadService;
     private readonly IUpdateCheckService _updateCheckService;
-    private readonly IFfmpegPathProvider _ffmpegPathProvider;
-
-    // FCCD: the open container document (e.g. MKV) when one is open; null on the standalone
-    // subtitle path. The loaded Subtitle is a view onto the active track of this document.
-    private IContainerDocument? _containerDocument;
 
     private bool IsEmpty => Subtitles.Count == 0 || (Subtitles.Count == 1 && string.IsNullOrEmpty(Subtitles[0].Text));
 
@@ -880,8 +855,7 @@ public partial class MainViewModel :
         IPluginCatalog pluginCatalog,
         IPluginRunner pluginRunner,
         IYtDlpDownloadService ytDlpDownloadService,
-        IUpdateCheckService updateCheckService,
-        IFfmpegPathProvider ffmpegPathProvider)
+        IUpdateCheckService updateCheckService)
     {
         _fileHelper = fileHelper;
         _folderHelper = folderHelper;
@@ -909,7 +883,6 @@ public partial class MainViewModel :
 
         // Let dialogs show the current subtitle file name in their title bar - see UiUtil.MakeWindowTitle.
         UiUtil.CurrentSubtitleFileNameProvider = () => _subtitleFileName;
-        _ffmpegPathProvider = ffmpegPathProvider;
 
         _loading = true;
         EditText = string.Empty;
@@ -1028,7 +1001,6 @@ public partial class MainViewModel :
         ShowUpDownLabels = Se.Settings.Appearance.ShowUpDownLabels;
         SelectCurrentSubtitleWhilePlaying = Se.Settings.General.SelectCurrentSubtitleWhilePlaying;
         WaveformCenter = Se.Settings.Waveform.CenterVideoPosition;
-        KeepCuesSorted = Se.Settings.Waveform.KeepCuesSorted;
         EditTextBoxOriginal = new TextBoxWrapper(new TextBox());
         EditTextCharactersPerSecondOriginal = string.Empty;
         EditTextCharactersPerSecondBackgroundOriginal = Brushes.Transparent;
@@ -2605,7 +2577,6 @@ public partial class MainViewModel :
         AddToRecentFiles(true);
         ResetSubtitle();
         ClearOcrImageSource();
-        DisposeContainerDocument();
         VideoCloseFile();
         AddToRecentFiles(false);
     }
@@ -2622,7 +2593,6 @@ public partial class MainViewModel :
         AddToRecentFiles(true);
         ResetSubtitle();
         ClearOcrImageSource();
-        DisposeContainerDocument();
         AddToRecentFiles(false);
     }
 
@@ -2634,25 +2604,6 @@ public partial class MainViewModel :
     {
         _ocrImageSourceHolder.Source = null;
         _ocrImageSourceHolder.FileName = null;
-    }
-
-    // FCCD: closes and clears the open container document (if any), so a standalone File>New
-    // or opening another document leaves no stale container state. Fires DocumentClosed.
-    private void DisposeContainerDocument()
-    {
-        if (_containerDocument == null)
-        {
-            return;
-        }
-
-        _containerDocument.Dispose();
-        _containerDocument = null;
-        ClearContainerTrackSelector();
-
-        // The document is now a standalone (track) document — refresh the doc-type toolbar tooltips
-        // immediately rather than waiting for the slow-timer backstop in UpdateTitleStatus.
-        _lastDocWasContainer = IsContainerDocumentActive;
-        UpdateToolbarTooltips();
     }
 
     private void ResetSubtitle(SubtitleFormat? format = null)
@@ -3937,10 +3888,7 @@ public partial class MainViewModel :
             return;
         }
 
-        // A container with an empty active track is still saveable — the container has a compound
-        // dirty status (other tracks / staged ops) — so the "nothing loaded" guard applies only to
-        // the standalone path.
-        if (IsEmpty && !(_containerDocument != null && _activeContainerTrack != null))
+        if (IsEmpty)
         {
             ShowSubtitleNotLoadedMessage();
             return;
@@ -12703,10 +12651,7 @@ public partial class MainViewModel :
         }
     }
 
-    private void SortSubtitlesBy(
-        Func<SubtitleLineViewModel, object> keySelector,
-        string statusMessage,
-        bool showStatus = true)
+    private void SortSubtitlesBy(Func<SubtitleLineViewModel, object> keySelector, string statusMessage)
     {
         if (IsEmpty)
         {
@@ -12729,65 +12674,13 @@ public partial class MainViewModel :
             SelectAndScrollToRow(0);
         }
 
-        if (showStatus)
-        {
-            ShowStatus(statusMessage);
-        }
+        ShowStatus(statusMessage);
     }
 
     [RelayCommand]
     private void SortByStartTime()
     {
         SortSubtitlesBy(p => p.StartTime, Se.Language.Main.SortedByStartTime);
-    }
-
-    // True when cues are already in non-decreasing start-time order (ties allowed). O(n), zero
-    // allocation — the cheap guard that makes "keep cues sorted" a genuine no-op in the common case.
-    private static bool IsSortedByStart(System.Collections.Generic.IReadOnlyList<SubtitleLineViewModel> list)
-    {
-        for (var i = 1; i < list.Count; i++)
-        {
-            if (list[i].StartTime < list[i - 1].StartTime)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    // "Keep cues sorted chronologically" (Se.Settings.Waveform.KeepCuesSorted): after an edit that can
-    // reorder cues, re-sort by start time. A true no-op (one O(n) scan; no allocation, mutation, or
-    // selection change) when already sorted. Change detection stays ON so the reorder is captured as one
-    // undoable step, coalesced with the triggering edit.
-    internal void AutoSortIfEnabled()
-    {
-        if (!Se.Settings.Waveform.KeepCuesSorted || IsEmpty)
-        {
-            return;
-        }
-
-        if (IsSortedByStart(Subtitles))
-        {
-            return;
-        }
-
-        // The sort reselects the cue (by reference), re-firing OnSelectedSubtitleChanged, which would
-        // consume the Escape-revert latch for a just-originated cue/batch. Preserve and restore it so a
-        // freshly inserted out-of-order cue can still be reverted with Escape after auto-sorting.
-        var newCue = _newCueJustCreated;
-        var batch = _originatedBatch;
-        var revSub = _escapeRevertSubtitle;
-        var revText = _escapeRevertText;
-        var revIsNew = _escapeRevertIsNewCue;
-
-        SortSubtitlesBy(p => p.StartTime, Se.Language.Main.SortedByStartTime, showStatus: false);
-
-        _newCueJustCreated = newCue;
-        _originatedBatch = batch;
-        _escapeRevertSubtitle = revSub;
-        _escapeRevertText = revText;
-        _escapeRevertIsNewCue = revIsNew;
     }
 
     [RelayCommand]
@@ -13305,218 +13198,6 @@ public partial class MainViewModel :
         {
             FocusEditTextBox();
         }
-    }
-
-    // Enter-key cue creation (upstream feature): when the "Subtitle grid Enter-key action" setting is
-    // "Insert a new cue before/after", pressing Return — even while editing a cue's text — creates a new
-    // empty cue and moves focus into its editor (Shift+Return still inserts a line break). Returns true
-    // when the setting selected such an action and a cue was inserted, so the caller can mark the key handled.
-    private bool TryHandleEnterKeyInsertCue()
-    {
-        var action = Se.Settings.General.SubtitleEnterKeyAction;
-        if (action == SubtitleEnterKeyActionType.InsertNewCueBefore.ToString())
-        {
-            InsertNewCueViaEnterKey(before: true);
-            return true;
-        }
-
-        if (action == SubtitleEnterKeyActionType.InsertNewCueAfter.ToString())
-        {
-            InsertNewCueViaEnterKey(before: false);
-            return true;
-        }
-
-        return false;
-    }
-
-    private void InsertNewCueViaEnterKey(bool before)
-    {
-        // This cue originated by pressing Enter; flag it so Escape-revert deletes it (it did not exist before).
-        _newCueJustCreated = true;
-        if (SelectedSubtitle == null || Subtitles.Count == 0)
-        {
-            InsertLineAtEnd();
-        }
-        else if (before)
-        {
-            InsertLineBefore();
-        }
-        else
-        {
-            InsertLineAfter();
-        }
-
-        // The Return path ALWAYS lands focus in the new cue's editor (regardless of the
-        // GridFocusTextboxAfterInsertNew tool setting that InsertLine* honour) so the user can keep typing.
-        AutoSortIfEnabled(); // an Enter-inserted cue can overlap a neighbour and land out of order
-        FocusEditTextBox();
-    }
-
-    // Field Enter action "Go to next line": move to the next cue and keep editing; on the last cue, create
-    // one (flagged so Escape-revert can delete it).
-    private void GoToNextCueFromEditor()
-    {
-        var idx = SelectedSubtitle != null ? Subtitles.IndexOf(SelectedSubtitle) : -1;
-        if (idx < 0)
-        {
-            return;
-        }
-
-        if (idx >= Subtitles.Count - 1)
-        {
-            InsertNewCueViaEnterKey(before: false);
-        }
-        else
-        {
-            SelectAndScrollToRow(idx + 1);
-            FocusEditTextBox();
-        }
-    }
-
-    // Insert a newline at the caret in the cue editor. The editor suppresses plain Return's natural
-    // newline (Shift+Return is the line-break gesture), so the "Adds a line break" action inserts it here.
-    private void InsertNewlineIntoEditor()
-    {
-        var text = EditTextBox.Text ?? string.Empty;
-        var start = EditTextBox.SelectionStart;
-        var len = EditTextBox.SelectionLength;
-        if (start < 0 || start > text.Length)
-        {
-            start = EditTextBox.CaretIndex;
-        }
-
-        if (start < 0 || start > text.Length)
-        {
-            start = text.Length;
-        }
-
-        if (len < 0 || start + len > text.Length)
-        {
-            len = 0;
-        }
-
-        const string newline = "\n";
-        EditTextBox.Text = text.Substring(0, start) + newline + text.Substring(start + len);
-        EditTextBox.CaretIndex = start + newline.Length;
-    }
-
-    // Escape in the cue editor: with "Reverts the cue text", undo back to the state when the cue was
-    // entered — for a cue that ORIGINATED this session (Enter / timeline) that means deleting it (it did
-    // not exist before); for a pre-existing cue it restores the text. Either way, defocus back to the list.
-    private void HandleEditorEscape()
-    {
-        var revert = Se.Settings.General.SubtitleTextBoxEscapeAction == SubtitleTextBoxEscapeKeyActionType.RevertText.ToString();
-        var matchesEditedCue = _escapeRevertSubtitle != null && ReferenceEquals(SelectedSubtitle, _escapeRevertSubtitle);
-
-        if (revert && matchesEditedCue && _escapeRevertIsNewCue)
-        {
-            DeleteCueFromRevert(_escapeRevertSubtitle!); // handles selection + focus
-            return;
-        }
-
-        if (revert && matchesEditedCue && _escapeRevertText != null)
-        {
-            // Set the EDITOR text (not just the model): the text binding writes the editor's value back to
-            // the model when focus leaves, so reverting only the model would be overwritten on defocus.
-            EditTextBox.Text = _escapeRevertText;
-            _escapeRevertSubtitle!.Text = _escapeRevertText;
-        }
-
-        // The editor keeps its selection on lost focus (ClearSelectionOnLostFocus = false), which leaves the
-        // text highlighted and the focus ambiguous after we move to the list — clear it before defocusing.
-        EditTextBox.ClearSelection();
-        FocusSubtitleGrid();
-    }
-
-    // Remove a just-originated cue that the user reverted via Escape, and select a neighbour. Mirrors the
-    // safe pattern of the normal delete (skip the grid-selection handler + suspend change detection). When
-    // the cue belongs to a just-dropped BATCH, the whole batch is removed as one undo step.
-    private void DeleteCueFromRevert(SubtitleLineViewModel cue)
-    {
-        _escapeRevertSubtitle = null;
-        _escapeRevertText = null;
-        _escapeRevertIsNewCue = false;
-
-        var batch = _originatedBatch != null && _originatedBatch.Contains(cue)
-            ? _originatedBatch.Where(c => Subtitles.Contains(c)).ToList()
-            : new List<SubtitleLineViewModel> { cue };
-        _originatedBatch = null;
-
-        var indices = batch.Select(c => Subtitles.IndexOf(c)).Where(i => i >= 0).OrderBy(i => i).ToList();
-        if (indices.Count == 0)
-        {
-            EditTextBox.ClearSelection();
-            FocusSubtitleGrid();
-            return;
-        }
-
-        var firstIdx = indices[0];
-        _subtitleGridSelectionChangedSkip = true;
-        _undoRedoManager.StopChangeDetection();
-        try
-        {
-            foreach (var i in indices.OrderByDescending(x => x))
-            {
-                Subtitles.RemoveAt(i); // descending so earlier removals don't shift later indices
-            }
-
-            Renumber();
-        }
-        finally
-        {
-            _subtitleGridSelectionChangedSkip = false;
-            if (Subtitles.Count > 0)
-            {
-                SelectAndScrollToRow(Math.Clamp(firstIdx, 0, Subtitles.Count - 1));
-            }
-            else
-            {
-                SelectedSubtitle = null;
-                SelectedSubtitleIndex = null;
-            }
-
-            _undoRedoManager.StartChangeDetection();
-            _updateAudioVisualizer = true;
-        }
-
-        EditTextBox.ClearSelection();
-        FocusSubtitleGrid();
-    }
-
-    // Mark a set of just-inserted cues as a single originated batch and focus the editor on one of them.
-    // The next Escape-revert (when the setting is "Reverts the cue text") deletes the whole batch. The
-    // caller has already inserted the cues; a single-cue origination uses _newCueJustCreated directly.
-    public void MarkOriginatedBatch(List<SubtitleLineViewModel> cues, int selectIndex)
-    {
-        _originatedBatch = cues != null && cues.Count > 1 ? cues : null;
-        _newCueJustCreated = true;
-        Renumber();
-        SelectAndScrollToRow(Math.Clamp(selectIndex, 0, Math.Max(0, Subtitles.Count - 1)));
-        AutoSortIfEnabled(); // an inserted cue can overlap a neighbour and land out of order
-        _updateAudioVisualizer = true;
-        FocusEditTextBox();
-    }
-
-    // Undo scope for "Pressing Escape ... reverts the cue text": capture the cue's text whenever the
-    // SELECTED cue changes (reliable, sync or async, for every entry path — click, Enter-on-list, and
-    // timeline-typing). A cue that originated this session (Enter / timeline) is flagged so Escape-revert
-    // DELETES it rather than reverting its text.
-    partial void OnSelectedSubtitleChanged(SubtitleLineViewModel? value)
-    {
-        if (value == null)
-        {
-            return;
-        }
-
-        if (_originatedBatch != null && !_originatedBatch.Contains(value))
-        {
-            _originatedBatch = null; // navigated away from a just-dropped batch
-        }
-
-        _escapeRevertSubtitle = value;
-        _escapeRevertIsNewCue = _newCueJustCreated;
-        _escapeRevertText = _newCueJustCreated ? string.Empty : value.Text ?? string.Empty;
-        _newCueJustCreated = false;
     }
 
     [RelayCommand]
@@ -17675,7 +17356,6 @@ public partial class MainViewModel :
             SelectAndScrollToRows(linesInserted);
         }
 
-        AutoSortIfEnabled(); // a pasted block can land out of order relative to existing cues
         _updateAudioVisualizer = true;
     }
 
@@ -17880,8 +17560,6 @@ public partial class MainViewModel :
 
             _updateAudioVisualizer = true;
         });
-
-        AutoSortIfEnabled(); // the edited cue can land before its predecessor
     }
 
     [RelayCommand]
@@ -17961,7 +17639,6 @@ public partial class MainViewModel :
         }
 
         _updateAudioVisualizer = true;
-        AutoSortIfEnabled(); // moving the start can reorder cues
     }
 
     [RelayCommand]
@@ -20870,100 +20547,6 @@ public partial class MainViewModel :
     /// <summary>
     /// OpenSubtitle - open subtitle file, video file is optional.
     /// </summary>
-    // True when two paths point at the same file, comparing normalized full paths
-    // (case-insensitive — macOS default) and resolving symlinks (e.g. /tmp -> /private/tmp),
-    // so the activation event's path and a CLI/stored path for the same file compare equal.
-    private static bool SamePath(string? a, string? b)
-    {
-        if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b))
-        {
-            return false;
-        }
-
-        try
-        {
-            var fa = Path.GetFullPath(a);
-            var fb = Path.GetFullPath(b);
-            if (string.Equals(fa, fb, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            var ra = ResolveReal(fa);
-            var rb = ResolveReal(fb);
-            return string.Equals(ra, rb, StringComparison.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-        }
-    }
-
-    private static string ResolveReal(string fullPath)
-    {
-        try
-        {
-            var info = new FileInfo(fullPath);
-            return info.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? fullPath;
-        }
-        catch
-        {
-            return fullPath;
-        }
-    }
-
-    /// <summary>
-    /// Opens a file that arrived via the OS while the app is already running (macOS "open document"
-    /// / drag-onto-the-app-icon / Finder "Open With"). Unlike the in-app open commands, this entry
-    /// point applies the has-changes gate itself, so a dragged file replaces the current document
-    /// cleanly (prompting to save first) instead of opening behind it. The dedupe pre-check keeps the
-    /// macOS activation re-fire (which repeats the same file on focus while an open is in flight)
-    /// from popping a spurious save prompt for a file that is already opening or open.
-    /// </summary>
-    public async Task OpenFileFromActivation(string fileName)
-    {
-        if (string.IsNullOrEmpty(fileName))
-        {
-            return;
-        }
-
-        // Re-fired activation for the file already opening / open: ignore silently (no gate, no
-        // prompt). Mirrors SubtitleOpen's dedupe so the launch/activation storm stays a no-op.
-        if (SamePath(fileName, _openingFileName) ||
-            SamePath(fileName, _openMatroskaFileName) ||
-            (Subtitles.Count > 0 && SamePath(fileName, _subtitleFileName)))
-        {
-            return;
-        }
-
-        // A Track Picker is modally open (an OS activation fires regardless of in-app modality).
-        if (_trackPickerOpen)
-        {
-            // Undismissable: cancelling the picker would leave no active track to fall back to (the
-            // multi-track OPEN picker before a selection, or a New Container before its first track) —
-            // an incoherent document we can't anticipate — so cancel the open.
-            if (_activeContainerTrack == null)
-            {
-                return;
-            }
-
-            // Dismissable: cancel the picker and defer this open until it has fully closed. The
-            // deferred run (reposted by ClearTrackPickerOpen) goes through the has-changes gate, so
-            // Cancel there aborts the open and Discard/Save proceeds with it.
-            _pendingActivationOpen = fileName;
-            _activePickerVm?.CancelFromHost();
-            return;
-        }
-
-        // Genuinely a new file replacing the current document: gate on unsaved changes first.
-        if (!await HasChangesContinue())
-        {
-            return;
-        }
-
-        await SubtitleOpen(fileName);
-    }
-
     public async Task SubtitleOpen(
         string fileName,
         string? videoFileName = null,
@@ -20973,27 +20556,6 @@ public partial class MainViewModel :
         int desiredAudioTrackId = -1)
     {
         if (string.IsNullOrEmpty(fileName))
-        {
-            return;
-        }
-
-        // Refuse to open another document while a Track Picker is modally open (e.g. via a macOS
-        // app-icon / Finder activation, which bypasses in-app modality). Disposing the current
-        // container now would crash the picker on its OK (ObjectDisposedException).
-        if (_trackPickerOpen)
-        {
-            return;
-        }
-
-        // A launched-with file arrives via BOTH the CLI argument AND the macOS "open file"
-        // activation event, and the activation re-fires on every focus. A multi-track
-        // Matroska leaves the subtitle list empty while the (async) track picker is open,
-        // so a "subtitles loaded?" guard never trips and every activation posts another
-        // picker. Dedupe on the in-flight open, the open Matroska container, and the loaded
-        // standalone file:
-        if (SamePath(fileName, _openingFileName) ||
-            SamePath(fileName, _openMatroskaFileName) ||
-            (Subtitles.Count > 0 && SamePath(fileName, _subtitleFileName)))
         {
             return;
         }
@@ -21032,11 +20594,6 @@ public partial class MainViewModel :
         try
         {
             _opening = true;
-            _openingFileName = fileName;
-            _openMatroskaFileName = null;
-
-            // FCCD: opening any document replaces a previously-open container.
-            DisposeContainerDocument();
 
             if (FileUtil.IsMatroskaFileFast(fileName) && FileUtil.IsMatroskaFile(fileName))
             {
@@ -21627,7 +21184,6 @@ public partial class MainViewModel :
             _undoRedoManager.Do(MakeUndoRedoObject(string.Format(Se.Language.General.SubtitleLoadedX, fileName)));
             _undoRedoManager.StartChangeDetection();
             _opening = false;
-            _openingFileName = null;
 
             SetupLiveSpellCheck();
         }
@@ -22414,9 +21970,6 @@ public partial class MainViewModel :
     /// </summary>
     private async Task<bool> ImportSubtitleFromMatroskaFile(string fileName, string? videoFileName, bool skipLoadVideo = false)
     {
-        // Mark the container as the currently-open Matroska BEFORE the async picker is
-        // posted, so re-fired activations during the picker (and after) are deduped.
-        _openMatroskaFileName = fileName;
         var matroska = new MatroskaFile(fileName);
         var subtitleList = matroska.GetTracks(true);
         if (subtitleList.Count == 0)
@@ -22425,59 +21978,30 @@ public partial class MainViewModel :
             return false;
         }
 
-        // FCCD: build the container document for this MKV. It owns track enumeration, the
-        // per-track working buffers, and the single-pass atomic save used by the wiring below.
-        // (The editor still loads the chosen track through the existing path for now.) Defensive:
-        // a container-layer failure must never break the proven standalone open path.
-        try
-        {
-            _containerDocument = ContainerFormatRegistry.Default.Open(fileName, _ffmpegPathProvider, TrackCodecRegistry.Default);
-        }
-        catch (Exception ex)
-        {
-            Se.LogError(ex);
-            _containerDocument = null;
-        }
-
-        // FCCD: honour the "skip track picker" preference — open a track directly instead of the
-        // Track Picker. The default track is optional, so open the default if one is set, otherwise
-        // just the first track.
-        if (subtitleList.Count > 1 && Se.Settings.Containers.SkipTrackPicker)
-        {
-            var target = subtitleList.FirstOrDefault(t => t.IsDefault) ?? subtitleList[0];
-            await OpenMatroskaTrackDirect(target, matroska, fileName);
-            return;
-        }
-
         if (subtitleList.Count > 1)
         {
-            // Mark the picker open synchronously (before the posted lambda runs) so a concurrent
-            // open — e.g. a macOS app-icon activation — is refused for the whole time it is modal.
-            _trackPickerOpen = true;
             Dispatcher.UIThread.Post(async void () =>
             {
-                try
+                var result =
+                    await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(vm => { vm.Initialize(matroska, subtitleList, fileName); });
+                if (result.OkPressed && result.SelectedMatroskaTrack != null)
                 {
-                    var result =
-                        await ShowDialogAsync<PickMatroskaTrackWindow, PickMatroskaTrackViewModel>(vm =>
-                        {
-                            _activePickerVm = vm;
-                            vm.Initialize(matroska, subtitleList, fileName, _containerDocument);
-                        });
-                    if (result.OkPressed && result.SelectedMatroskaTrack != null)
+                    if (await LoadMatroskaSubtitle(result.SelectedMatroskaTrack, matroska, fileName, skipLoadVideo,
+                            result.GetPreParsedBluRaySubtitles(result.SelectedMatroskaTrack.TrackNumber)))
                     {
-                        if (await LoadMatroskaSubtitle(result.SelectedMatroskaTrack, matroska, fileName, skipLoadVideo,
-                                result.GetPreParsedBluRaySubtitles(result.SelectedMatroskaTrack.TrackNumber)))
+                        if (!IsImageSubtitleTrack(result.SelectedMatroskaTrack))
                         {
                             // File name + "converted" flag are set by LoadMatroskaSubtitle itself, so the
                             // auto-import (single track) path gets them too - it used to stay "Untitled"
                             // until the first save (#12848).
                             SelectAndScrollToRow(0);
 
-                            if (Se.Settings.Video.AutoOpen &&
-                                fileName.EndsWith("mkv", StringComparison.OrdinalIgnoreCase))
+                            if (Se.Settings.Video.AutoOpen)
                             {
-                                await VideoOpenFile(fileName);
+                                if (fileName.EndsWith("mkv", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    await VideoOpenFile(fileName);
+                                }
                             }
 
                             // Put keyboard focus on the grid so shortcuts (e.g. Ctrl+S) work right
@@ -22486,11 +22010,8 @@ public partial class MainViewModel :
                         }
                     }
                 }
-                finally
-                {
-                    matroska.Dispose();
-                    ClearTrackPickerOpen();
-                }
+
+                matroska.Dispose();
             });
         }
         else
@@ -22561,36 +22082,6 @@ public partial class MainViewModel :
         return true;
     }
 
-    /// <summary>
-    /// FCCD: opens a chosen Matroska subtitle track directly (no Track Picker) and applies the
-    /// same post-load steps the picker's OK path uses. Used by the "skip track picker" preference.
-    /// Disposes the <see cref="MatroskaFile"/> when finished.
-    /// </summary>
-    private async Task OpenMatroskaTrackDirect(MatroskaTrackInfo track, MatroskaFile matroska, string fileName)
-    {
-        try
-        {
-            if (await LoadMatroskaSubtitle(track, matroska, fileName))
-            {
-                if (!IsImageSubtitleTrack(track))
-                {
-                    _subtitleFileName = Path.GetFileNameWithoutExtension(fileName);
-                    _converted = true;
-                    SelectAndScrollToRow(0);
-
-                    if (Se.Settings.Video.AutoOpen && fileName.EndsWith("mkv", StringComparison.OrdinalIgnoreCase))
-                    {
-                        await VideoOpenFile(fileName);
-                    }
-                }
-            }
-        }
-        finally
-        {
-            matroska.Dispose();
-        }
-    }
-
     /// <param name="preParsedBluRaySubtitles">
     /// PGS cues the "pick track" window already parsed for its preview, so the exact same parse is
     /// not run a second time behind another progress window (#14161). Null when unavailable.
@@ -22602,12 +22093,6 @@ public partial class MainViewModel :
         bool skipLoadVideo = false,
         List<BluRaySupParser.PcsData>? preParsedBluRaySubtitles = null)
     {
-        // FCCD: clear the active container track up front. The container route below re-sets it
-        // for codec-handled text tracks; image/OCR tracks (handled in the branches that follow)
-        // leave it null so a later Save takes the standalone path, never remuxing OCR text back
-        // over a subtitle stream.
-        _activeContainerTrack = null;
-
         if (matroskaSubtitleInfo.CodecId.Equals("S_HDMV/PGS", StringComparison.OrdinalIgnoreCase))
         {
             // Off the UI thread with progress, like the other track types - a PGS track in a
@@ -22658,33 +22143,9 @@ public partial class MainViewModel :
             return await LoadVobSubFromMatroska(matroskaSubtitleInfo, matroska, fileName, skipLoadVideo);
         }
 
-        // FCCD: when a container document is open and a registered codec handles this text
-        // track, load it through the document so the editor view is backed by the per-track
-        // working buffer (and a later Cmd+S can remux it back atomically). Image tracks were
-        // handled above and never reach here; an unhandled codec falls through to the stock
-        // inline parse below so behaviour is preserved.
-        var containerTrack = _containerDocument?.SubtitleTracks
-            .FirstOrDefault(t => t.TrackNumber == matroskaSubtitleInfo.TrackNumber);
-        if (_containerDocument != null && containerTrack != null &&
-            TrackCodecRegistry.Default.Find(containerTrack.CodecId) != null)
-        {
-            LoadContainerTrack(containerTrack, closeVideo: true);
-            return true;
-        }
-
         var sub = await ExtractMatroskaSubtitleAsync(matroska, matroskaSubtitleInfo.TrackNumber);
         var subtitle = new Subtitle();
         var format = Utilities.LoadMatroskaTextSubtitle(matroskaSubtitleInfo, matroska, sub, subtitle);
-        // Matroska WebVTT cues can arrive with leading blank lines (empty cue
-        // settings/identifier reconstructed by the parser); strip the leading whitespace
-        // so the editor and dirty-detection see clean cue text.
-        foreach (var p in subtitle.Paragraphs)
-        {
-            if (!string.IsNullOrEmpty(p.Text))
-            {
-                p.Text = p.Text.TrimStart();
-            }
-        }
         VideoCloseFile();
         ResetSubtitle(format);
         _subtitle = subtitle;
@@ -23197,13 +22658,6 @@ public partial class MainViewModel :
             hasChanges = _changeSubtitleHashOriginal != GetFastHashOriginal();
         }
 
-        // FCCD: a container is also dirty when non-active tracks carry synced edits or staged
-        // add/delete/metadata ops (the active view's own edits are covered by the hash above).
-        if (!hasChanges && (_containerDocument?.IsDirty ?? false))
-        {
-            hasChanges = true;
-        }
-
         return hasChanges;
     }
 
@@ -23212,10 +22666,7 @@ public partial class MainViewModel :
     private async Task<bool> HasChangesContinue()
     {
         var currentSubtitleHash = GetFastHash();
-        // FCCD: also gate when an open container is dirty (edits synced to non-active tracks, or
-        // staged Picker add/delete/metadata ops) so a single document-level prompt covers them.
-        var containerDirty = _containerDocument?.IsDirty ?? false;
-        if (((_changeSubtitleHash != currentSubtitleHash && !IsEmpty) || containerDirty))
+        if (_changeSubtitleHash != currentSubtitleHash && !IsEmpty)
         {
             string promptText = string.Format(Se.Language.General.SaveChangesToX, Se.Language.General.Untitled);
             if (!string.IsNullOrEmpty(_subtitleFileName))
@@ -23223,7 +22674,7 @@ public partial class MainViewModel :
                 promptText = string.Format(Se.Language.General.SaveChangesToX, _subtitleFileName);
             }
 
-            if (!await PromptSaveChanges(promptText, SaveCurrentSubtitle, DiscardCurrentContainerChanges))
+            if (!await PromptSaveChanges(promptText, SaveCurrentSubtitle))
             {
                 return false;
             }
@@ -23264,7 +22715,7 @@ public partial class MainViewModel :
     /// it succeeds; Cancel - or dismissing the dialog via the title bar, which returns
     /// <see cref="MessageBoxResult.None"/> - aborts. (#11985)
     /// </summary>
-    private async Task<bool> PromptSaveChanges(string promptText, Func<Task<bool>> save, Action? discard = null)
+    private async Task<bool> PromptSaveChanges(string promptText, Func<Task<bool>> save)
     {
         var dr = await MessageBox.Show(Window!, Se.Language.General.SaveChangesTitle, promptText,
             MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
@@ -23274,27 +22725,7 @@ public partial class MainViewModel :
             return await save();
         }
 
-        if (dr == MessageBoxResult.No)
-        {
-            discard?.Invoke();
-            return true;
-        }
-
-        return false;
-    }
-
-    private void DiscardCurrentContainerChanges()
-    {
-        if (_containerDocument == null)
-        {
-            return;
-        }
-
-        DisposeContainerDocument();
-        ResetSubtitle();
-        VideoCloseFile();
-        _openMatroskaFileName = null;
-        _openingFileName = null;
+        return dr == MessageBoxResult.No;
     }
 
     // Saves the current subtitle, prompting for a file name first when it is still untitled.
@@ -23323,17 +22754,6 @@ public partial class MainViewModel :
 
     private async Task<bool> SaveSubtitle(bool isAutoSave = false)
     {
-        // FCCD: an open container saves through the document (atomic remux of all edited tracks)
-        // rather than the standalone single-file writer. This MUST precede the empty-subtitles guard
-        // below: a container has a COMPOUND dirty status (other tracks may carry edits or staged
-        // add/delete/metadata ops), so an empty active track is NOT "nothing to save". Only when a
-        // subtitle track is the active view — image/OCR tracks have no _activeContainerTrack and
-        // fall through to the standalone path.
-        if (_containerDocument != null && _activeContainerTrack != null)
-        {
-            return await SaveContainerDocument();
-        }
-
         if (Subtitles == null || !Subtitles.Any())
         {
             if (!isAutoSave)
@@ -23720,13 +23140,6 @@ public partial class MainViewModel :
 
     private async Task<bool> SaveSubtitleAs()
     {
-        // FCCD: Save As on an open container writes a whole new .mkv (all tracks + pending edits),
-        // not a single-track subtitle export. (Per-track export stays in the Track Picker.)
-        if (_containerDocument != null && _activeContainerTrack != null)
-        {
-            return await SaveContainerAs();
-        }
-
         var newFileName = "New";
         var behavior = Se.Settings.General.SaveAsBehavior;
 
@@ -24123,7 +23536,6 @@ public partial class MainViewModel :
             Se.Settings.General.SelectCurrentSubtitleWhilePlaying = SelectCurrentSubtitleWhilePlaying;
             Se.Settings.Waveform.ShowToolbar = IsWaveformToolbarVisible;
             Se.Settings.Waveform.CenterVideoPosition = WaveformCenter;
-            Se.Settings.Waveform.KeepCuesSorted = KeepCuesSorted;
 
             UiUtil.SaveWindowPosition(Window);
             Se.Settings.General.UndockVideoControls = Se.Settings.General.RememberPositionAndSize && AreVideoControlsUndocked;
@@ -27659,83 +27071,6 @@ public partial class MainViewModel :
         return true;
     }
 
-    internal void OnTextInputHandler(object? sender, TextInputEventArgs e)
-    {
-        // Whitespace (spacebar) is intentionally ignored so it keeps its play/pause role on the waveform.
-        if (string.IsNullOrWhiteSpace(e.Text) ||
-            !Se.Settings.General.CreateCuesByTypingWhenTimelineRangeSelected)
-        {
-            return;
-        }
-
-        var audioVisualizer = AudioVisualizer;
-        var pending = audioVisualizer?.NewSelectionParagraph;
-        if (audioVisualizer == null || !audioVisualizer.IsFocused || pending == null ||
-            pending.Duration.TotalMilliseconds <= 0)
-        {
-            return;
-        }
-
-        var text = e.Text;
-        pending.Text = text;
-        audioVisualizer.NewSelectionParagraph = null;
-        audioVisualizer.InvalidateVisual();
-        AudioVisualizerOnNewSelectionInsert(this, new ParagraphEventArgs(pending));
-
-        // This cue originated by typing (it did not exist before the keystroke). The insert selects it
-        // asynchronously; this flag marks the resulting snapshot as a new cue so Escape-revert deletes it.
-        _newCueJustCreated = true;
-
-        // Always land focus in the new cue's editor with the caret after the seeded character.
-        Dispatcher.UIThread.Post(() =>
-        {
-            EditTextBox.Focus();
-            EditTextBox.CaretIndex = text.Length;
-        });
-
-        e.Handled = true;
-    }
-
-    private bool ShouldStartTimelineTypingCue(KeyEventArgs e)
-    {
-        if (!Se.Settings.General.CreateCuesByTypingWhenTimelineRangeSelected)
-        {
-            return false;
-        }
-
-        var audioVisualizer = AudioVisualizer;
-        var pending = audioVisualizer?.NewSelectionParagraph;
-        if (audioVisualizer == null || !audioVisualizer.IsFocused || pending == null ||
-            pending.Duration.TotalMilliseconds <= 0)
-        {
-            return false;
-        }
-
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) ||
-            e.KeyModifiers.HasFlag(KeyModifiers.Alt) ||
-            e.KeyModifiers.HasFlag(KeyModifiers.Meta))
-        {
-            return false;
-        }
-
-        return IsProbablyPrintableKey(e.Key);
-    }
-
-    private static bool IsProbablyPrintableKey(Key key)
-    {
-        if (key >= Key.A && key <= Key.Z ||
-            key >= Key.D0 && key <= Key.D9 ||
-            key >= Key.NumPad0 && key <= Key.NumPad9)
-        {
-            return true;
-        }
-
-        return key is Key.OemPlus or Key.OemMinus or Key.OemComma or Key.OemPeriod or
-            Key.OemQuestion or Key.OemSemicolon or Key.OemQuotes or Key.OemOpenBrackets or
-            Key.OemCloseBrackets or Key.OemPipe or Key.OemTilde or Key.OemBackslash or Key.Add or
-            Key.Subtract or Key.Multiply or Key.Divide or Key.Decimal;
-    }
-
     internal void OnKeyDownHandler(object? sender, KeyEventArgs keyEventArgs)
     {
         lock (_onKeyDownHandlerLock)
@@ -27874,11 +27209,6 @@ public partial class MainViewModel :
                 return;
             }
 
-            if (ShouldStartTimelineTypingCue(keyEventArgs))
-            {
-                return;
-            }
-
             _shortcutManager.OnKeyPressed(this, keyEventArgs);
             if (_shortcutManager.ActiveKeyCount == 0)
             {
@@ -27922,60 +27252,16 @@ public partial class MainViewModel :
 
                 if (_shortcutManager.TryGetSingleActiveKey(out var key))
                 {
-                    // Editor Enter action (Feature A, field side). Plain Return is fully governed here; the
-                    // editor's natural newline is suppressed (Shift+Return is the line-break gesture), so each
-                    // case is handled explicitly. Shift+Return skips this and inserts a normal line break.
                     if (EditTextBox.IsFocused && key == Key.Return &&
-                        keyEventArgs.KeyModifiers == KeyModifiers.None)
+                        keyEventArgs.KeyModifiers == KeyModifiers.None &&
+                        Se.Settings.General.SubtitleTextBoxLimitNewLines)
                     {
-                        var fieldAction = Se.Settings.General.SubtitleTextBoxEnterAction;
-                        if (fieldAction == SubtitleTextBoxEnterKeyActionType.FocusGrid.ToString())
+                        var newLineCount = EditTextBox.Text.SplitToLines().Count;
+                        if (newLineCount >= Se.Settings.General.MaxNumberOfLines)
                         {
                             keyEventArgs.Handled = true;
-                            FocusSubtitleGrid();
                             return;
                         }
-
-                        if (fieldAction == SubtitleTextBoxEnterKeyActionType.InsertNewCueBefore.ToString())
-                        {
-                            keyEventArgs.Handled = true;
-                            InsertNewCueViaEnterKey(before: true);
-                            return;
-                        }
-
-                        if (fieldAction == SubtitleTextBoxEnterKeyActionType.InsertNewCueAfter.ToString())
-                        {
-                            keyEventArgs.Handled = true;
-                            InsertNewCueViaEnterKey(before: false);
-                            return;
-                        }
-
-                        if (fieldAction == SubtitleTextBoxEnterKeyActionType.GoToNextLine.ToString())
-                        {
-                            keyEventArgs.Handled = true;
-                            GoToNextCueFromEditor();
-                            return;
-                        }
-
-                        // AddLineBreak (default): insert a newline ourselves (respecting the max-lines limit).
-                        keyEventArgs.Handled = true;
-                        if (!Se.Settings.General.SubtitleTextBoxLimitNewLines ||
-                            EditTextBox.Text.SplitToLines().Count < Se.Settings.General.MaxNumberOfLines)
-                        {
-                            InsertNewlineIntoEditor();
-                        }
-
-                        return;
-                    }
-
-                    // Escape defocuses the cue editor back to the selected row in the list (and may revert the
-                    // cue's text, per the "Pressing Escape when editing a cue" setting).
-                    if (EditTextBox.IsFocused && key == Key.Escape &&
-                        keyEventArgs.KeyModifiers == KeyModifiers.None)
-                    {
-                        keyEventArgs.Handled = true;
-                        HandleEditorEscape();
-                        return;
                     }
 
                     // Shift counts as "no modifier" here because Shift+<letter> is just typing an
@@ -28116,17 +27402,6 @@ public partial class MainViewModel :
 
                             _updateAudioVisualizer = true;
                         }
-                    }
-                    else if (Se.Settings.General.SubtitleEnterKeyAction == SubtitleEnterKeyActionType.EditSelectedCue.ToString())
-                    {
-                        // "Edit selected cue" — focus the selected cue's text editor.
-                        keyEventArgs.Handled = true;
-                        FocusEditTextBox();
-                    }
-                    else if (TryHandleEnterKeyInsertCue())
-                    {
-                        // "Insert a new cue before/after" — create the cue and focus its editor.
-                        keyEventArgs.Handled = true;
                     }
 
                     return;
@@ -28710,6 +27985,7 @@ public partial class MainViewModel :
             EditTextBox.CaretIndex = 0;
             EditTextBoxOriginal.CaretIndex = 0;
         }
+
         MakeSubtitleTextInfo(item.Text, item);
         MakeSubtitleTextInfoOriginal(item.OriginalText, item);
         _updateAudioVisualizer = true;
@@ -29806,15 +29082,11 @@ public partial class MainViewModel :
 
     private void UpdateTitleStatus(int mainHash, int originalHash)
     {
-        // FCCD: distinguish a video container from a standalone subtitle document. Show a
-        // doc-type emoji and the file's full name WITH extension (containers otherwise show the stem
-        // only, since _subtitleFileName is set to the stem for the active track).
-        var isContainer = IsContainerDocumentActive;
-        var docPath = isContainer ? _containerDocument!.FilePath : _subtitleFileName;
-        var text = string.IsNullOrEmpty(docPath)
-            ? Se.Language.General.Untitled
-            : Path.GetFileName(docPath);
-        text = (isContainer ? "🎬 " : "💬 ") + text;
+        var text = Se.Language.General.Untitled;
+        if (!string.IsNullOrEmpty(_subtitleFileName))
+        {
+            text = Path.GetFileName(_subtitleFileName);
+        }
 
         if (ShowColumnOriginalText)
         {
@@ -29848,19 +29120,6 @@ public partial class MainViewModel :
             _lastWindowTitle = text;
             Window.Title = text;
         }
-
-        // FCCD: when the document type flips (container <-> track), refresh the doc-type-aware toolbar
-        // tooltips. Cheap — only fires on the transition, off this same slow-timer cadence.
-        if (_lastDocWasContainer != isContainer)
-        {
-            _lastDocWasContainer = isContainer;
-            UpdateToolbarTooltips();
-        }
-
-        // FCCD: piggyback the same slow-timer cadence to mark the *active* container track dirty
-        // live (the toolbar selector "*" and the Picker's blue number), so it no longer waits for a
-        // track switch or Save. No-op on the standalone subtitle path.
-        RefreshActiveContainerTrackDirty();
     }
 
     // Category name strings for CheckShortcuts - Enum.ToString() allocates on every call,
@@ -29915,11 +29174,6 @@ public partial class MainViewModel :
         AdjustTeletextRowForLineCountChange(selectedSubtitle);
         MakeSubtitleTextInfo(selectedSubtitle.Text, selectedSubtitle);
         _updateAudioVisualizer = true;
-
-        // FCCD: mark the active container track dirty immediately on a text edit (event-driven),
-        // rather than waiting up to 400 ms for the slow-timer poll. The timer stays the backstop for
-        // non-text edits (timing changes via the waveform/grid). No-op on the standalone path.
-        RefreshActiveContainerTrackDirty();
     }
 
     private Guid _teletextLineCountSubtitleId;
@@ -30704,7 +29958,6 @@ public partial class MainViewModel :
         {
             MakeSubtitleTextInfo(selectedSubtitle.Text, selectedSubtitle);
             MakeSubtitleTextInfoOriginal(selectedSubtitle.OriginalText, selectedSubtitle);
-            AutoSortIfEnabled(); // a start-time edit can move the cue past a neighbour
         });
     }
 
@@ -31022,7 +30275,6 @@ public partial class MainViewModel :
             SelectedSubtitle = newSubtitle;
             SelectedSubtitleIndex = 0;
         }
-
     }
 
     /// <summary>
@@ -31226,15 +30478,6 @@ public partial class MainViewModel :
             Task.Delay(50);
             Se.Settings.Waveform.CenterVideoPosition = WaveformCenter;
         });
-    }
-
-    internal void KeepCuesSortedCheckedChanged()
-    {
-        Se.Settings.Waveform.KeepCuesSorted = KeepCuesSorted;
-        if (KeepCuesSorted)
-        {
-            AutoSortIfEnabled(); // sort straight away when the user turns the option on
-        }
     }
 
     internal void SubtitleGridOnDragOver(object? sender, DragEventArgs e)
