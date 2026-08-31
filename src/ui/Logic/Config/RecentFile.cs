@@ -1,6 +1,6 @@
 ﻿namespace Nikse.SubtitleEdit.Logic.Config;
 
-public class RecentFile
+public partial class RecentFile
 {
     public string SubtitleFileName { get; set; } = string.Empty;
     public string SubtitleFileNameOriginal { get; set; } = string.Empty;
