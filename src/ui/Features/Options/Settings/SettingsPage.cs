@@ -951,6 +951,8 @@ public class SettingsPage : UserControl
         [
             MakeCheckboxSetting("Skip track picker when opening container documents",
                 nameof(_vm.SkipTrackPickerWhenOpeningContainer)),
+            MakeCheckboxSetting("Trim leading WebVTT blank lines",
+                nameof(_vm.TrimLeadingWebVttBlankLines)),
             new SettingsItem(Se.Language.Options.Settings.ContainersDefaultLanguageForNewTracks, () => new AutoCompleteBox
             {
                 MinWidth = 200,

@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System.Text;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
+using Nikse.SubtitleEdit.Logic.Config;
 
 namespace Nikse.SubtitleEdit.Containers;
 
@@ -44,9 +45,12 @@ public sealed class WebVttTrackCodec : ITrackCodec
 
         var lines = new List<string>(text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'));
 
-        // Trim leading blank lines on each WebVTT cue (Matroska WebVTT cues
-        // arrive without a header block; blank leading lines confuse the parser).
-        lines = TrimLeadingBlankLinesFromCues(lines);
+        if (Se.Settings.Containers.TrimLeadingWebVttBlankLines)
+        {
+            // Matroska WebVTT data can arrive without a header block. Preserve it verbatim when
+            // the Containers preference is disabled so the original behavior can be inspected.
+            lines = TrimLeadingBlankLinesFromCues(lines);
+        }
 
         var format = new WebVTT();
         format.LoadSubtitle(target, lines, string.Empty);
@@ -67,6 +71,18 @@ public sealed class WebVttTrackCodec : ITrackCodec
 
     /// <inheritdoc/>
     public string TempFileExtension => ".vtt";
+
+    internal static bool IsWebVttCodec(string? codecId) =>
+        !string.IsNullOrEmpty(codecId) &&
+        codecId.Contains("WEBVTT", StringComparison.OrdinalIgnoreCase);
+
+    internal static string ApplyLeadingBlankLinePreference(string? text, string? codecId)
+    {
+        var value = text ?? string.Empty;
+        return Se.Settings.Containers.TrimLeadingWebVttBlankLines && IsWebVttCodec(codecId)
+            ? value.TrimStart()
+            : value;
+    }
 
     // Remove leading blank lines that appear before the first non-blank line in
     // each cue block. This mirrors the fix applied in MainViewModel.LoadMatroskaSubtitle

@@ -866,7 +866,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         {
             if (selectedTrack.PendingSubtitle != null)
             {
-                AddTextCues(selectedTrack.PendingSubtitle);
+                AddTextCues(selectedTrack.PendingSubtitle, selectedTrack.ContainerTrack?.CodecId);
                 SubtitleCountText = FormatSubtitleCount(selectedTrack.PendingSubtitle.Paragraphs.Count, null);
             }
 
@@ -989,9 +989,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
                 cues.Add(new PreviewCueData
                 {
                     Number = p.Number,
-                    // Matroska WebVTT cues can carry leading blank lines from empty cue
-                    // settings or identifiers. Strip them so preview matches the editor.
-                    Text = (p.Text ?? string.Empty).TrimStart(),
+                    Text = WebVttTrackCodec.ApplyLeadingBlankLinePreference(p.Text, trackInfo.CodecId),
                     Show = TimeSpan.FromMilliseconds(p.StartTime.TotalMilliseconds),
                     Duration = TimeSpan.FromMilliseconds(p.EndTime.TotalMilliseconds - p.StartTime.TotalMilliseconds),
                 });
@@ -1107,7 +1105,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     }
 
     // Populate preview rows from a staged in-memory subtitle.
-    private void AddTextCues(Subtitle sub)
+    private void AddTextCues(Subtitle sub, string? codecId)
     {
         for (var i = 0; i < sub.Paragraphs.Count; i++)
         {
@@ -1115,9 +1113,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             var cue = new MatroskaSubtitleCueDisplay()
             {
                 Number = p.Number,
-                // Matroska WebVTT cues can carry leading blank lines (empty cue
-                // settings/identifier); strip them so the preview matches the editor.
-                Text = (p.Text ?? string.Empty).TrimStart(),
+                Text = WebVttTrackCodec.ApplyLeadingBlankLinePreference(p.Text, codecId),
                 Show = TimeSpan.FromMilliseconds(p.StartTime.TotalMilliseconds),
                 Duration = TimeSpan.FromMilliseconds(p.EndTime.TotalMilliseconds - p.StartTime.TotalMilliseconds),
             };

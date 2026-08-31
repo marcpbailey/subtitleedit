@@ -127,6 +127,7 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _rememberPositionAndSize;
     [ObservableProperty] private bool _openLastFileOnStart;
     [ObservableProperty] private bool _skipTrackPickerWhenOpeningContainer;
+    [ObservableProperty] private bool _trimLeadingWebVttBlankLines;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsMsMode))]
     [NotifyPropertyChangedFor(nameof(MinGapLabel))]
@@ -815,6 +816,7 @@ public partial class SettingsViewModel : ObservableObject
         OpenLastFileOnStart = Se.Settings.File.OpenLastFileOnStart;
         AutoSave = general.AutoSave;
         SkipTrackPickerWhenOpeningContainer = Se.Settings.Containers.SkipTrackPicker;
+        TrimLeadingWebVttBlankLines = Se.Settings.Containers.TrimLeadingWebVttBlankLines;
         ContainerDefaultLanguageCode = Se.Settings.Containers.DefaultLanguageForNewTracks;
         AutoBackupOn = general.AutoBackupOn;
         AutoBackupIntervalMinutes = general.AutoBackupIntervalMinutes;
@@ -1780,6 +1782,7 @@ public partial class SettingsViewModel : ObservableObject
         Se.Settings.File.OpenLastFileOnStart = OpenLastFileOnStart;
         general.AutoSave = AutoSave;
         Se.Settings.Containers.SkipTrackPicker = SkipTrackPickerWhenOpeningContainer;
+        Se.Settings.Containers.TrimLeadingWebVttBlankLines = TrimLeadingWebVttBlankLines;
         Se.Settings.Containers.DefaultLanguageForNewTracks =
             string.IsNullOrWhiteSpace(ContainerDefaultLanguageCode) ? "eng" : ContainerDefaultLanguageCode.Trim();
         general.AutoBackupOn = AutoBackupOn;
