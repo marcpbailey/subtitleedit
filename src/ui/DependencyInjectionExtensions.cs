@@ -273,7 +273,7 @@ public static class DependencyInjectionExtensions
         collection.AddTransient<IWindowService, WindowService>();
         collection.AddTransient<IZipUnpacker, ZipUnpacker>();
 
-        // FCCD container-document layer. LinkCast-free: the only injected seam is
+        // FCCD container-document layer. The only injected extension point is
         // IFfmpegPathProvider, bound here to SeFfmpegPathProvider so the container save/remux
         // resolves the SAME configured ffmpeg the rest of SubtitleEdit uses (one source of
         // truth). An integration (e.g. a bundled-binary distribution) can register its own
