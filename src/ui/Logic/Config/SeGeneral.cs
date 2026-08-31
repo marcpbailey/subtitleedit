@@ -66,6 +66,7 @@ public class SeGeneral
     public string FavoriteLanguages { get; set; }
     public string DefaultEncoding { get; set; }
     public string SubtitleEnterKeyAction { get; set; }
+    public string SubtitleTextBoxEscapeAction { get; set; }
     public string SubtitleSingleClickAction { get; set; }
     public string SubtitleDoubleClickAction { get; set; }
     public bool SubtitleGridCenterSelectedRow { get; set; }
@@ -234,6 +235,7 @@ public class SeGeneral
         DefaultSubtitleFormat = new SubRip().FriendlyName;
         DefaultEncoding = TextEncoding.Utf8WithBom;
         SubtitleEnterKeyAction = nameof(SubtitleEnterKeyActionType.GoToSubtitleAndSetVideoPosition);
+        SubtitleTextBoxEscapeAction = nameof(SubtitleTextBoxEscapeKeyActionType.SaveText);
         SubtitleSingleClickAction = nameof(SubtitleSingleClickActionType.None);
         SubtitleDoubleClickAction = nameof(SubtitleDoubleClickActionType.GoToSubtitleAndPause);
         SubtitleGridCenterSelectedRow = false;
