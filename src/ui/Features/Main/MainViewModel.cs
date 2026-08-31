@@ -632,6 +632,9 @@ public partial class MainViewModel :
     private long _lastKeyPressedMs;
     private bool _loading;
     private bool _opening;
+    // Dedupe state for activation events while an MKV container open is in flight or active.
+    private string? _openingFileName;
+    private string? _openMatroskaFileName;
     private PointerEventArgs? _lastTextEditorPointerArgs;
     private string? _textBoxLookUpWord;
     private PointerEventArgs? _lastSubtitleGridPointerArgs;
