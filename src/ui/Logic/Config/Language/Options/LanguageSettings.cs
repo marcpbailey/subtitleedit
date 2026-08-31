@@ -283,6 +283,7 @@ public class LanguageSettings
     public string SubtitleTextBoxEnterActionFocusGrid { get; set; }
     public string SubtitleTextBoxEnterActionInsertNewCueBefore { get; set; }
     public string SubtitleTextBoxEnterActionInsertNewCueAfter { get; set; }
+    public string CreateCuesByTypingWhenTimelineRangeSelected { get; set; }
     public string SubtitleTextBoxEscapeKeyAction { get; set; }
     public string SubtitleTextBoxEscapeActionSaveText { get; set; }
     public string SubtitleTextBoxEscapeActionRevertText { get; set; }
@@ -630,6 +631,7 @@ public class LanguageSettings
         SubtitleTextBoxEnterActionFocusGrid = "Focuses on the list";
         SubtitleTextBoxEnterActionInsertNewCueBefore = "Insert a new cue before";
         SubtitleTextBoxEnterActionInsertNewCueAfter = "Insert a new cue after";
+        CreateCuesByTypingWhenTimelineRangeSelected = "Create cues by typing when a timeline range is selected";
         SubtitleTextBoxEscapeKeyAction = "Pressing Escape while editing a cue";
         SubtitleTextBoxEscapeActionSaveText = "Saves the cue text";
         SubtitleTextBoxEscapeActionRevertText = "Reverts the cue text";
