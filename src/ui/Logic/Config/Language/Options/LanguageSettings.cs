@@ -276,6 +276,7 @@ public class LanguageSettings
     public string SaveAsAppendLanguageCode { get; set; }
     public string GridGoToSubtitleAndSetVideoPosition { get; set; }
     public string GridGoToNextLine { get; set; }
+    public string CreateCuesByTypingWhenTimelineRangeSelected { get; set; }
     public string SubtitleTextBoxEscapeKeyAction { get; set; }
     public string SubtitleTextBoxEscapeActionSaveText { get; set; }
     public string SubtitleTextBoxEscapeActionRevertText { get; set; }
@@ -616,6 +617,7 @@ public class LanguageSettings
         SaveAsAppendLanguageCode = "\"Save as\" append language code";
         GridGoToSubtitleAndSetVideoPosition = "Go to subtitle and set video position";
         GridGoToNextLine = "Go to next line";
+        CreateCuesByTypingWhenTimelineRangeSelected = "Create cues by typing when a timeline range is selected";
         SubtitleTextBoxEscapeKeyAction = "Pressing Escape while editing a cue";
         SubtitleTextBoxEscapeActionSaveText = "Saves the cue text";
         SubtitleTextBoxEscapeActionRevertText = "Reverts the cue text";

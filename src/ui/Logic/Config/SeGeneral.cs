@@ -66,6 +66,7 @@ public class SeGeneral
     public string FavoriteLanguages { get; set; }
     public string DefaultEncoding { get; set; }
     public string SubtitleEnterKeyAction { get; set; }
+    public bool CreateCuesByTypingWhenTimelineRangeSelected { get; set; }
     public string SubtitleTextBoxEscapeAction { get; set; }
     public string SubtitleSingleClickAction { get; set; }
     public string SubtitleDoubleClickAction { get; set; }

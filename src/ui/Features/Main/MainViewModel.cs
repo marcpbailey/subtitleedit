@@ -27139,6 +27139,78 @@ public partial class MainViewModel :
         return true;
     }
 
+    internal void OnTextInputHandler(object? sender, TextInputEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(e.Text) ||
+            !Se.Settings.General.CreateCuesByTypingWhenTimelineRangeSelected)
+        {
+            return;
+        }
+
+        var audioVisualizer = AudioVisualizer;
+        var pending = audioVisualizer?.NewSelectionParagraph;
+        if (audioVisualizer == null || !audioVisualizer.IsFocused || pending == null ||
+            pending.Duration.TotalMilliseconds <= 0)
+        {
+            return;
+        }
+
+        var text = e.Text;
+        pending.Text = text;
+        audioVisualizer.NewSelectionParagraph = null;
+        audioVisualizer.InvalidateVisual();
+        AudioVisualizerOnNewSelectionInsert(this, new ParagraphEventArgs(pending));
+        _newCueJustCreated = true;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            EditTextBox.Focus();
+            EditTextBox.CaretIndex = text.Length;
+        });
+
+        e.Handled = true;
+    }
+
+    private bool ShouldStartTimelineTypingCue(KeyEventArgs e)
+    {
+        if (!Se.Settings.General.CreateCuesByTypingWhenTimelineRangeSelected)
+        {
+            return false;
+        }
+
+        var audioVisualizer = AudioVisualizer;
+        var pending = audioVisualizer?.NewSelectionParagraph;
+        if (audioVisualizer == null || !audioVisualizer.IsFocused || pending == null ||
+            pending.Duration.TotalMilliseconds <= 0)
+        {
+            return false;
+        }
+
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) ||
+            e.KeyModifiers.HasFlag(KeyModifiers.Alt) ||
+            e.KeyModifiers.HasFlag(KeyModifiers.Meta))
+        {
+            return false;
+        }
+
+        return IsProbablyPrintableKey(e.Key);
+    }
+
+    private static bool IsProbablyPrintableKey(Key key)
+    {
+        if (key >= Key.A && key <= Key.Z ||
+            key >= Key.D0 && key <= Key.D9 ||
+            key >= Key.NumPad0 && key <= Key.NumPad9)
+        {
+            return true;
+        }
+
+        return key is Key.OemPlus or Key.OemMinus or Key.OemComma or Key.OemPeriod or
+            Key.OemQuestion or Key.OemSemicolon or Key.OemQuotes or Key.OemOpenBrackets or
+            Key.OemCloseBrackets or Key.OemPipe or Key.OemTilde or Key.OemBackslash or Key.Add or
+            Key.Subtract or Key.Multiply or Key.Divide or Key.Decimal;
+    }
+
     internal void OnKeyDownHandler(object? sender, KeyEventArgs keyEventArgs)
     {
         lock (_onKeyDownHandlerLock)
@@ -27207,6 +27279,11 @@ public partial class MainViewModel :
 
             // This allows option backspace on mac to delete the previous word
             if (TryHandleMacOptionBackspace(keyEventArgs))
+            {
+                return;
+            }
+
+            if (ShouldStartTimelineTypingCue(keyEventArgs))
             {
                 return;
             }
