@@ -1050,7 +1050,6 @@ public class InitWaveform
             [ToolTip.TipProperty] = Se.Language.Options.Settings.WaveformKeepCuesSorted,
         };
         Attached.SetIcon(toggleButtonKeepCuesSorted, IconNames.Sort);
-        toggleButtonKeepCuesSorted.IsCheckedChanged += (s, e) => vm.KeepCuesSortedCheckedChanged();
         controlsPanel.Children.Add(toggleButtonKeepCuesSorted);
 
         // Keep cues sorted after a waveform drag/resize commits a time change.

@@ -12683,6 +12683,42 @@ public partial class MainViewModel :
         SortSubtitlesBy(p => p.StartTime, Se.Language.Main.SortedByStartTime);
     }
 
+    public bool KeepCuesSorted
+    {
+        get => Se.Settings.Waveform.KeepCuesSorted;
+        set
+        {
+            if (value == Se.Settings.Waveform.KeepCuesSorted)
+            {
+                return;
+            }
+
+            Se.Settings.Waveform.KeepCuesSorted = value;
+            OnPropertyChanged();
+            if (value)
+            {
+                AutoSortIfEnabled();
+            }
+        }
+    }
+
+    internal void AutoSortIfEnabled()
+    {
+        if (!Se.Settings.Waveform.KeepCuesSorted || IsEmpty)
+        {
+            return;
+        }
+
+        for (var i = 1; i < Subtitles.Count; i++)
+        {
+            if (Subtitles[i].StartTime < Subtitles[i - 1].StartTime)
+            {
+                SortSubtitlesBy(p => p.StartTime, Se.Language.Main.SortedByStartTime);
+                return;
+            }
+        }
+    }
+
     [RelayCommand]
     private void SortByEndTime()
     {
