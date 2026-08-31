@@ -22431,7 +22431,7 @@ public partial class MainViewModel :
             if (defaultTracks.Count == 1)
             {
                 await OpenMatroskaTrackDirect(defaultTracks[0], matroska, fileName);
-                return;
+                return true;
             }
         }
         if (subtitleList.Count > 1)
