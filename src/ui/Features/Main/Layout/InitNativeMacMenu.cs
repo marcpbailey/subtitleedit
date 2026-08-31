@@ -185,6 +185,10 @@ public static class InitNativeMacMenu
         fileItems.Items.Add(Item(Clean(l.NewWindow), v => v.CommandFileNewWindowCommand));
         fileItems.Items.Add(WindowActionItem(Clean(l.CloseWindow), state,
             new KeyGesture(Key.W, KeyModifiers.Meta), w => w.Close()));
+        // FCCD: New Container (MKV). Distinct from File>New (standalone); Option+Cmd+N.
+        var newContainerItem = Item("New container...", v => v.CommandFileNewContainerCommand);
+        newContainerItem.Gesture = new KeyGesture(Key.N, KeyModifiers.Meta | KeyModifiers.Alt);
+        fileItems.Items.Add(newContainerItem);
         fileItems.Items.Add(new NativeMenuItemSeparator());
         fileItems.Items.Add(Item(Clean(l.Open), v => v.CommandFileOpenCommand));
         fileItems.Items.Add(Conditional(Clean(l.OpenKeepVideo), v => v.CommandFileOpenKeepVideoCommand,
