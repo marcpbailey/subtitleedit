@@ -22682,13 +22682,6 @@ public partial class MainViewModel :
         var sub = await ExtractMatroskaSubtitleAsync(matroska, matroskaSubtitleInfo.TrackNumber);
         var subtitle = new Subtitle();
         var format = Utilities.LoadMatroskaTextSubtitle(matroskaSubtitleInfo, matroska, sub, subtitle);
-        // Apply the optional cleanup only to WebVTT. Other Matroska text formats must retain
-        // their original leading whitespace.
-        foreach (var p in subtitle.Paragraphs)
-        {
-            p.Text = WebVttTrackCodec.ApplyLeadingBlankLinePreference(
-                p.Text, matroskaSubtitleInfo.CodecId);
-        }
         VideoCloseFile();
         ResetSubtitle(format);
         _subtitle = subtitle;

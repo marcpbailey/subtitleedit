@@ -866,7 +866,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
         {
             if (selectedTrack.PendingSubtitle != null)
             {
-                AddTextCues(selectedTrack.PendingSubtitle, selectedTrack.ContainerTrack?.CodecId);
+                AddTextCues(selectedTrack.PendingSubtitle);
                 SubtitleCountText = FormatSubtitleCount(selectedTrack.PendingSubtitle.Paragraphs.Count, null);
             }
 
@@ -989,7 +989,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
                 cues.Add(new PreviewCueData
                 {
                     Number = p.Number,
-                    Text = WebVttTrackCodec.ApplyLeadingBlankLinePreference(p.Text, trackInfo.CodecId),
+                    Text = p.Text,
                     Show = TimeSpan.FromMilliseconds(p.StartTime.TotalMilliseconds),
                     Duration = TimeSpan.FromMilliseconds(p.EndTime.TotalMilliseconds - p.StartTime.TotalMilliseconds),
                 });
@@ -1105,7 +1105,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
     }
 
     // Populate preview rows from a staged in-memory subtitle.
-    private void AddTextCues(Subtitle sub, string? codecId)
+    private void AddTextCues(Subtitle sub)
     {
         for (var i = 0; i < sub.Paragraphs.Count; i++)
         {
@@ -1113,7 +1113,7 @@ public partial class PickMatroskaTrackViewModel : ObservableObject
             var cue = new MatroskaSubtitleCueDisplay()
             {
                 Number = p.Number,
-                Text = WebVttTrackCodec.ApplyLeadingBlankLinePreference(p.Text, codecId),
+                Text = p.Text,
                 Show = TimeSpan.FromMilliseconds(p.StartTime.TotalMilliseconds),
                 Duration = TimeSpan.FromMilliseconds(p.EndTime.TotalMilliseconds - p.StartTime.TotalMilliseconds),
             };

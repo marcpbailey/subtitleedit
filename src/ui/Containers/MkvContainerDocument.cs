@@ -495,15 +495,11 @@ public sealed class MkvContainerDocument : IContainerDocument
         var rawSubs = mkv.GetSubtitle(track.TrackNumber, null);
         var format = Utilities.LoadMatroskaTextSubtitle(matroskaTrack, mkv, rawSubs, subtitle);
 
-        // Keep WebVTT as WebVTT and apply the optional cue-text cleanup consistently with the
-        // stock load and Track Picker preview paths.
-        if (WebVttTrackCodec.IsWebVttCodec(track.CodecId))
+        // Keep WebVTT tracks in their native format when they pass through the container codec.
+        if (!string.IsNullOrEmpty(track.CodecId) &&
+            track.CodecId.Contains("WEBVTT", StringComparison.OrdinalIgnoreCase))
         {
             format = new WebVTT();
-            foreach (var p in subtitle.Paragraphs)
-            {
-                p.Text = WebVttTrackCodec.ApplyLeadingBlankLinePreference(p.Text, track.CodecId);
-            }
         }
 
         return format;
