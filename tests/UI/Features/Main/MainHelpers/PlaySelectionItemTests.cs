@@ -61,7 +61,7 @@ public class PlaySelectionItemTests
     }
 
     [Fact]
-    public void ConfirmedA20Fixture_ThreeTimesOvershoot_DoesNotCommandARewind()
+    public void ConfirmedA20Fixture_TimerOvershoot_DoesNotCommandARewind()
     {
         var first = MakeSubtitle(1, 3);
         var second = MakeSubtitle(5, 7.5);
