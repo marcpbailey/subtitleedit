@@ -61,6 +61,24 @@ public class PlaySelectionItemTests
     }
 
     [Fact]
+    public void ShouldSeekToCurrentStart_JoltThreeTimesOvershoot_PreservesMonotonicPosition()
+    {
+        var first = MakeSubtitle(1, 3);
+        var second = MakeSubtitle(5, 7.5);
+        var third = MakeSubtitle(9, 12);
+        var item = new PlaySelectionItem([first, second, third], first.EndTime, true);
+        const double playerPosition = 5.08;
+
+        var next = item.GetNextSubtitle(playerPosition);
+        var commandedPosition = item.ShouldSeekToCurrentStart(playerPosition)
+            ? next!.StartTime.TotalSeconds
+            : playerPosition;
+
+        Assert.Same(second, next);
+        Assert.True(commandedPosition >= playerPosition);
+    }
+
+    [Fact]
     public void GetNextSubtitle_AfterLastSubtitle_LoopsToFirst()
     {
         var first = MakeSubtitle(1, 2);

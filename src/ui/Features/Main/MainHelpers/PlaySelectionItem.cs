@@ -60,9 +60,11 @@ public class PlaySelectionItem
         }
 
         var previousEnd = Subtitles[Index-1].EndTime.TotalMilliseconds;
-        var currentStart = Subtitles[Index].StartTime.TotalMilliseconds;
+        var currentStart = Subtitles[Index].StartTime;
         
-        return currentStart - previousEnd > 100 &&
-               currentStart / 1000.0 > playerPositionInSeconds;
+        // A late timer can already be inside the next cue. Seeking to that cue's start would
+        // rewind by the variable overshoot amount, which grows more likely at higher speed.
+        return currentStart.TotalMilliseconds - previousEnd > 100 &&
+               currentStart.TotalSeconds > playerPositionInSeconds;
     }
 }
