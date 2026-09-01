@@ -1038,6 +1038,18 @@ public class InitWaveform
         vm.AudioVisualizer.AddHandler(DragDrop.DragOverEvent, vm.VideoOnDragOver, RoutingStrategies.Bubble);
         vm.AudioVisualizer.AddHandler(DragDrop.DropEvent, vm.VideoOnDrop, RoutingStrategies.Bubble);
 
+        var toggleButtonKeepCuesSorted = new ToggleButton
+        {
+            DataContext = vm,
+            [!ToggleButton.IsCheckedProperty] = new Binding(nameof(vm.KeepCuesSorted)) { Mode = BindingMode.TwoWay },
+            VerticalAlignment = VerticalAlignment.Center,
+            [ToolTip.TipProperty] = Se.Language.Options.Settings.WaveformKeepCuesSorted,
+        };
+        Attached.SetIcon(toggleButtonKeepCuesSorted, IconNames.Sort);
+        controlsPanel.Children.Add(toggleButtonKeepCuesSorted);
+
+        vm.AudioVisualizer.OnParagraphTimeChanged += (s, e) => vm.AutoSortIfEnabled();
+
         return mainGrid;
     }
 
