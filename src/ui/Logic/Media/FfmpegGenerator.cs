@@ -518,7 +518,7 @@ public class FfmpegGenerator
         return Directory.GetFiles(outputFolder, "*.png").OrderBy(p => p).ToArray();
     }
 
-    private static string GetFfmpegLocation()
+    internal static string GetFfmpegLocation()
     {
         return FfmpegHelper.GetFfmpegLocation();
     }
