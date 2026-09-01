@@ -28565,7 +28565,7 @@ public partial class MainViewModel :
             Renumber();
         }
 
-        BatchGridSelection(detach: false, () =>
+        BatchGridSelection(() =>
         {
             SubtitleGrid.SelectedItems.Clear();
             foreach (var cue in group)
@@ -28907,7 +28907,7 @@ public partial class MainViewModel :
         }
 
         _moveRowLastTargetIndex = nextMoveIndex;
-        SubtitleGrid.ScrollIntoView(Subtitles[nextMoveIndex], null);
+        SubtitleGrid.ScrollIntoView(Subtitles[nextMoveIndex]);
         ApplyMoveRowLiveRetime(nextMoveIndex);
     }
 
@@ -28956,7 +28956,7 @@ public partial class MainViewModel :
                     {
                         // Just re-add the group — do NOT set SelectedSubtitle/SelectedItem, which is a single-
                         // select assignment in Avalonia and would collapse the highlight to one row.
-                        BatchGridSelection(movingSnapshot.Count > GridSelectionDetachThreshold, () =>
+                        BatchGridSelection(() =>
                         {
                             SubtitleGrid.SelectedItems.Clear();
                             foreach (var cue in movingSnapshot)
@@ -28971,7 +28971,7 @@ public partial class MainViewModel :
                     }
 
                     SubtitleGridSelectionChanged();           // the one heavy per-selection UI sync, deferred from the live loop
-                    SubtitleGrid.ScrollIntoView(grabCue, null);
+                    SubtitleGrid.ScrollIntoView(grabCue);
                     _updateAudioVisualizer = true;
                 }
                 else
@@ -29119,7 +29119,7 @@ public partial class MainViewModel :
         }
 
         // Re-select the moved cues (their references survive the sort/reorder) — possibly discontiguous.
-        BatchGridSelection(moving.Count > GridSelectionDetachThreshold, () =>
+        BatchGridSelection(() =>
         {
             SubtitleGrid.SelectedItems.Clear();
             foreach (var cue in moving)
@@ -29128,7 +29128,7 @@ public partial class MainViewModel :
             }
         });
         SubtitleGridSelectionChanged();
-        SubtitleGrid.ScrollIntoView(grabCue, null);
+        SubtitleGrid.ScrollIntoView(grabCue);
         _updateAudioVisualizer = true;
 
         // When the retime re-sorts a fragmenting multi-selection, AutoSortIfEnabled has posted a single-item
@@ -29139,7 +29139,7 @@ public partial class MainViewModel :
             var movingSnapshot = moving;
             Dispatcher.UIThread.Post(() =>
             {
-                BatchGridSelection(movingSnapshot.Count > GridSelectionDetachThreshold, () =>
+                BatchGridSelection(() =>
                 {
                     SubtitleGrid.SelectedItems.Clear();
                     foreach (var cue in movingSnapshot)
