@@ -27795,8 +27795,6 @@ public partial class MainViewModel :
 
                         return;
                     }
-                    }
-
                     // Shift counts as "no modifier" here because Shift+<letter> is just typing an
                     // uppercase letter - but only for keys that actually type something. Shift with
                     // an editing key is a real chord (Shift+Delete cut, Shift+Back forward delete),

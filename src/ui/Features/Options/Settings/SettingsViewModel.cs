@@ -610,8 +610,8 @@ public partial class SettingsViewModel : ObservableObject
         [
             Se.Language.Options.Settings.SubtitleTextBoxEnterActionAddLineBreak,
             Se.Language.Options.Settings.SubtitleTextBoxEnterActionFocusGrid,
-            Se.Language.Options.Settings.GridInsertNewCueBefore,
-            Se.Language.Options.Settings.GridInsertNewCueAfter,
+            Se.Language.Options.Settings.SubtitleTextBoxEnterActionInsertNewCueBefore,
+            Se.Language.Options.Settings.SubtitleTextBoxEnterActionInsertNewCueAfter,
             Se.Language.Options.Settings.GridGoToNextLine,
         ];
         SelectedSubtitleTextBoxEnterKeyActionType = SubtitleTextBoxEnterKeyActionTypes[0];
@@ -1535,8 +1535,8 @@ public partial class SettingsViewModel : ObservableObject
     {
         { SubtitleTextBoxEnterKeyActionType.AddLineBreak.ToString(), Se.Language.Options.Settings.SubtitleTextBoxEnterActionAddLineBreak },
         { SubtitleTextBoxEnterKeyActionType.FocusGrid.ToString(), Se.Language.Options.Settings.SubtitleTextBoxEnterActionFocusGrid },
-        { SubtitleTextBoxEnterKeyActionType.InsertNewCueBefore.ToString(), Se.Language.Options.Settings.GridInsertNewCueBefore },
-        { SubtitleTextBoxEnterKeyActionType.InsertNewCueAfter.ToString(), Se.Language.Options.Settings.GridInsertNewCueAfter },
+        { SubtitleTextBoxEnterKeyActionType.InsertNewCueBefore.ToString(), Se.Language.Options.Settings.SubtitleTextBoxEnterActionInsertNewCueBefore },
+        { SubtitleTextBoxEnterKeyActionType.InsertNewCueAfter.ToString(), Se.Language.Options.Settings.SubtitleTextBoxEnterActionInsertNewCueAfter },
         { SubtitleTextBoxEnterKeyActionType.GoToNextLine.ToString(), Se.Language.Options.Settings.GridGoToNextLine },
     };
 
