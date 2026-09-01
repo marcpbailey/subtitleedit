@@ -761,7 +761,7 @@ public static partial class InitListViewAndEditBox
         gridArea.Children.Add(dropHost);
 
         var dragProxyLayer = new Canvas { IsHitTestVisible = false };
-        // mdi:land-rows-horizontal — drawn from the raw glyph path (the pinned Optris enum doesn't expose
+        // mdi:land-rows-horizontal, drawn from the raw glyph path (the pinned Optris enum doesn't expose
         // this newer MDI icon by name), so it's exactly the requested pictogram with no enum dependency.
         var dragProxyIcon = new Avalonia.Controls.Shapes.Path
         {

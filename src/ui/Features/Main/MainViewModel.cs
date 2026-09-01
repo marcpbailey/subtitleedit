@@ -28434,7 +28434,7 @@ public partial class MainViewModel :
                     _moveRowMulti = SubtitleGrid.SelectedItems.Count > 1;       // single (Count==1) is just !_moveRowMulti
                     if (_moveRowMulti)
                     {
-                        // Snapshot the moving set by identity ONCE — reading SelectedItems mid-drag is unreliable
+                        // Snapshot the moving set by identity ONCE. Reading SelectedItems mid-drag is unreliable
                         // (each live re-sort momentarily churns it), and these VM refs survive ReplaceSubtitles.
                         _moveRowMovingCues = SubtitleGrid.SelectedItems
                             .OfType<SubtitleLineViewModel>()
@@ -28500,7 +28500,7 @@ public partial class MainViewModel :
         }
     }
 
-    // Restore the cursor, hide the proxy, and resume undo change detection — the visual/undo "chrome" of a
+    // Restore the cursor, hide the proxy, and resume undo change detection. The visual/undo "chrome" of a
     // row-move drag. Idempotent; called on release and on any fail-safe exit. Does NOT clear the move-state
     // flags (the release handler owns those, after it decides reorder vs retime).
     private void EndMoveRowDragChrome()
@@ -28523,7 +28523,7 @@ public partial class MainViewModel :
     }
 
     // Zero every row-move gesture field. Called from PointerPressed (fresh arm), PointerReleased, the
-    // PointerMoved fail-safe, and PointerCaptureLost — so no path can leave a stale moving-set snapshot or
+    // PointerMoved fail-safe, and PointerCaptureLost, so no path can leave a stale moving-set snapshot or
     // half-applied flags to poison the next gesture. Does NOT touch _moveRowChangeDetectionPaused (owned by
     // EndMoveRowDragChrome's Stop/Start bracket).
     private void ResetMoveRowState()
@@ -28542,9 +28542,9 @@ public partial class MainViewModel :
         _moveRowCaptureControl = null;
     }
 
-    // Synchronous in-place re-sort that keeps a WHOLE GROUP highlighted — the live-drag analogue of
+    // Synchronous in-place re-sort that keeps a WHOLE GROUP highlighted. This is the live-drag analogue of
     // AutoSortIfEnabled. Unlike SortByStartTimeCore it does NOT post a deferred single-item reselect
-    // (SelectAndScrollToSubtitle at Background priority) — that post is exactly the clobber that would
+    // (SelectAndScrollToSubtitle at Background priority). That post is exactly the clobber that would
     // flicker/collapse a multi-selection at many re-sorts/sec. The sort runs only when the list is actually
     // out of order, but the group highlight is re-asserted UNCONDITIONALLY (so it survives the ItemsSource
     // swap that clears SelectedItems, and never depends on "the swap didn't run". Does NOT pause change
@@ -28573,7 +28573,7 @@ public partial class MainViewModel :
             }
 
             // Only pin the primary for a SINGLE-cue group. Assigning SelectedItem/SelectedSubtitle is a
-            // single-select operation in Avalonia — doing it for a multi group collapses the highlight to that
+            // single-select operation in Avalonia. Doing it for a multi group collapses the highlight to that
             // one row. For a group the grid keeps the primary internally (matching the proven MoveSelectedCues-
             // ToRow re-select, which never sets it).
             if (group.Count == 1)
@@ -28616,13 +28616,13 @@ public partial class MainViewModel :
         var grabPos = Subtitles.IndexOf(_moveRowGrabCue);
         if (grabPos < 0 || moveIndex == grabPos)
         {
-            return; // hovering the grabbed cue's own row — no direction, nothing to do
+            return; // hovering the grabbed cue's own row, so there is no direction to process
         }
 
         var draggingDown = moveIndex > grabPos;
 
         // The moving block (single-cue is a block of one). Resolve the hovered row to the nearest STATIONARY
-        // cue in the travel direction — skipping the block's own rows so a pointer over the block (it teleports
+        // cue in the travel direction, skipping the block's own rows so a pointer over the block (it teleports
         // under the cursor after each re-sort) keeps advancing instead of dead-zoning.
         var moving = _moveRowMulti ? (IReadOnlyList<SubtitleLineViewModel>)_moveRowMovingCues : new[] { _moveRowGrabCue };
         var step = draggingDown ? 1 : -1;
@@ -28634,7 +28634,7 @@ public partial class MainViewModel :
 
         if (hoverIndex < 0 || hoverIndex >= Subtitles.Count)
         {
-            return; // no stationary cue beyond the block in this direction — already at that end
+            return; // no stationary cue beyond the block in this direction, already at that end
         }
 
         var hovered = Subtitles[hoverIndex];
@@ -28669,7 +28669,7 @@ public partial class MainViewModel :
         {
             if (!e.GetCurrentPoint(SubtitleGrid).Properties.IsLeftButtonPressed)
             {
-                EndMoveRowDragChrome(); // button released without a PointerReleased reaching us — fail safe
+                EndMoveRowDragChrome(); // button released without a PointerReleased reaching us, fail safe
                 ResetMoveRowState();    // and clear all move state so a stale snapshot can't poison the next gesture
                 e.Pointer.Capture(null);
                 return;
@@ -28691,7 +28691,7 @@ public partial class MainViewModel :
 
                     _moveRowActive = true;
                     // The cursor must be set on the element that HOLDS the capture (the drop host), not the
-                    // inner grid, or it never shows — Avalonia resolves the cursor from the captured element.
+                    // inner grid, or it never shows. Avalonia resolves the cursor from the captured element.
                     if (_moveRowCaptureControl != null)
                     {
                         _moveRowCaptureControl.Cursor = MoveRowCursor;
@@ -28911,7 +28911,7 @@ public partial class MainViewModel :
     }
 
     // Capture stolen mid-drag (a context menu, focus change, or window deactivate raises this instead of
-    // PointerReleased). End the gesture cleanly — EndMoveRowDragChrome resumes change detection (or undo stays
+    // PointerReleased). End the gesture cleanly. EndMoveRowDragChrome resumes change detection (or undo stays
     // broken for the session) and stops the autoscroll timer; ResetMoveRowState clears the moving snapshot.
     public void SubtitleGrid_PointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
@@ -28948,12 +28948,12 @@ public partial class MainViewModel :
             {
                 if (liveRetimed && grabCue != null)
                 {
-                    // Live retime already set the final times and re-sorted during the drag — settle the
+                    // Live retime already set the final times and re-sorted during the drag. Settle the
                     // selection and skip MoveSelectedCuesToRow (it would double-apply). Multi re-asserts the
                     // whole moving group; single settles on the one grabbed cue.
                     if (multi && movingSnapshot.Count > 0)
                     {
-                        // Just re-add the group — do NOT set SelectedSubtitle/SelectedItem, which is a single-
+                        // Just re-add the group. Do NOT set SelectedSubtitle/SelectedItem, which is a single-
                         // select assignment in Avalonia and would collapse the highlight to one row.
                         BatchGridSelection(() =>
                         {
@@ -29076,7 +29076,7 @@ public partial class MainViewModel :
         var targetCue = Subtitles[targetIndex];
         if (moving.Contains(targetCue))
         {
-            return; // dropped back onto the selection itself — nothing to do
+            return; // dropped back onto the selection itself, so there is nothing to do
         }
 
         var grabCue = Subtitles[grabIndex];
@@ -29086,7 +29086,7 @@ public partial class MainViewModel :
         {
             if (LockTimeCodes)
             {
-                return; // timecodes are locked — a retime-move can't change times, so do nothing
+                return; // timecodes are locked, so a retime-move cannot change times
             }
 
             var earliest = moving.OrderBy(c => c.StartTime).First();
@@ -29117,7 +29117,7 @@ public partial class MainViewModel :
             Renumber();
         }
 
-        // Re-select the moved cues (their references survive the sort/reorder) — possibly discontiguous.
+        // Re-select the moved cues (their references survive the sort/reorder), possibly discontiguous.
         BatchGridSelection(() =>
         {
             SubtitleGrid.SelectedItems.Clear();
