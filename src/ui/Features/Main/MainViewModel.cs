@@ -733,7 +733,7 @@ public partial class MainViewModel :
     string _dropDownFormatsSearchText = string.Empty;
     private System.Timers.Timer _dropDownFormatsSearchTimer = new System.Timers.Timer(1000);
     private PlaySelectionItem? _playSelectionItem;
-    private readonly RepeatPlaybackPlayheadMonitor _repeatPlaybackPlayheadMonitor = new(SeLogger.Debug);
+    private readonly RepeatPlaybackPlayheadMonitor _repeatPlaybackPlayheadMonitor = new(SeLogger.Trace);
 
     // Holds off the position timer's "playback stopped" handling for the moment between asking the
     // player to play and it reporting that it is playing (#14167) - see PlayStartGate.

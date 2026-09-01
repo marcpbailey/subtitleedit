@@ -11,16 +11,16 @@ public sealed class RepeatPlaybackPlayheadMonitor
     private const double SeekLandingGraceSeconds = 0.1;
     private const double SeekTimeoutSeconds = 5.0;
 
-    private readonly Action<string> _debug;
+    private readonly Action<string> _trace;
     private double _lastRawSeconds;
     private long _lastRawChangeTimestamp;
     private bool _hasSample;
     private bool _stallReported;
     private PendingSeek? _pendingSeek;
 
-    public RepeatPlaybackPlayheadMonitor(Action<string> debug)
+    public RepeatPlaybackPlayheadMonitor(Action<string> trace)
     {
-        _debug = debug;
+        _trace = trace;
     }
 
     public bool HasPendingSeek => _pendingSeek != null;
@@ -205,7 +205,7 @@ public sealed class RepeatPlaybackPlayheadMonitor
         var expected = expectedDeltaSeconds.HasValue
             ? expectedDeltaSeconds.Value.ToString("0.000", culture)
             : "none";
-        _debug(
+        _trace(
             $"repeat-playback anomaly={anomaly} raw={rawSeconds.ToString("0.000", culture)} " +
             $"source={sourceSeconds.ToString("0.000", culture)} target={targetSeconds.ToString("0.000", culture)} " +
             $"expected_delta={expected} observed_delta={observedDeltaSeconds.ToString("0.000", culture)} " +

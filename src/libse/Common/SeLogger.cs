@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -9,21 +8,21 @@ namespace Nikse.SubtitleEdit.Core.Common
     public static class SeLogger
     {
         public static string ErrorFile => Path.Combine(Configuration.DataDirectory, "error-log.txt");
-        public static string DebugFile => Path.Combine(Configuration.DataDirectory, "debug-log.txt");
+        public static string TraceFile => Path.Combine(Configuration.DataDirectory, "trace-log.txt");
 
-        public static void Debug(string message)
+        public static void Trace(string message)
         {
             if (string.IsNullOrWhiteSpace(message))
             {
                 return;
             }
 
-            Trace.WriteLine("DEBUG: " + message);
+            System.Diagnostics.Trace.WriteLine("TRACE: " + message);
             try
             {
-                using (var writer = new StreamWriter(DebugFile, true, Encoding.UTF8))
+                using (var writer = new StreamWriter(TraceFile, true, Encoding.UTF8))
                 {
-                    writer.WriteLine($"{DateTime.Now.ToString(CultureInfo.InvariantCulture)} [DEBUG] {message}");
+                    writer.WriteLine($"{DateTime.Now.ToString(CultureInfo.InvariantCulture)} [TRACE] {message}");
                 }
             }
             catch
