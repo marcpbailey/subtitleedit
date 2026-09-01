@@ -1,5 +1,3 @@
-using Nikse.SubtitleEdit.Core.Common;
-using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Features.Main;
 using Nikse.SubtitleEdit.Features.Main.MainHelpers;
 
@@ -81,15 +79,14 @@ public class PlaySelectionItemTests
     [Fact]
     public void TimerStream_AtOneTimesWithLateCallbacks_NeverCommandsABackwardPosition()
     {
-        var fixturePath = Path.Combine(AppContext.BaseDirectory, "Files", "repeat-selection-backstep.vtt");
-        var subtitle = Subtitle.Parse(fixturePath);
-        var format = new WebVTT();
-        var cues = subtitle.Paragraphs.Select(p => new SubtitleLineViewModel(p, format)).ToList();
-        var item = new PlaySelectionItem(cues, cues[0].EndTime, false);
+        var first = MakeSubtitle(1, 1.3);
+        var second = MakeSubtitle(1.401, 1.701);
+        var third = MakeSubtitle(1.802, 2.102);
+        var item = new PlaySelectionItem([first, second, third], first.EndTime, false);
 
         // The 201 ms intervals model two delayed 50 ms callbacks at 1x. Each delayed callback
         // lands 50 ms inside the next cue, whose 101 ms gap still takes the seek path.
-        double[] callbackPositions = [1.95, 2.151, 2.201, 2.951, 3.151];
+        double[] callbackPositions = [1.25, 1.451, 1.5, 1.651, 1.852];
         foreach (var callbackPosition in callbackPositions)
         {
             var commandedPosition = callbackPosition;
