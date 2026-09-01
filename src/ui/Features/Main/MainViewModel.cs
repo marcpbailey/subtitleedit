@@ -733,6 +733,7 @@ public partial class MainViewModel :
     string _dropDownFormatsSearchText = string.Empty;
     private System.Timers.Timer _dropDownFormatsSearchTimer = new System.Timers.Timer(1000);
     private PlaySelectionItem? _playSelectionItem;
+    private readonly RepeatPlaybackPlayheadMonitor _repeatPlaybackPlayheadMonitor = new(SeLogger.Debug);
 
     // Holds off the position timer's "playback stopped" handling for the moment between asking the
     // player to play and it reporting that it is playing (#14167) - see PlayStartGate.
@@ -8983,6 +8984,7 @@ public partial class MainViewModel :
     private void ResetPlaySelection()
     {
         _playSelectionItem = null;
+        _repeatPlaybackPlayheadMonitor.Reset();
     }
 
     [RelayCommand]
@@ -28178,6 +28180,20 @@ public partial class MainViewModel :
         }
 
         var nowTimestamp = Stopwatch.GetTimestamp();
+        var repeatPlaybackActive = _playSelectionItem?.Loop == true;
+        if (repeatPlaybackActive)
+        {
+            var player = vp.VideoPlayer;
+            var playbackRestarted = _repeatPlaybackPlayheadMonitor.HasPendingSeek &&
+                                    player.SupportsPlaybackRestartEvents &&
+                                    player.HasPlaybackRestartedSince(_repeatPlaybackPlayheadMonitor.PendingSeekTimestamp);
+            _repeatPlaybackPlayheadMonitor.Observe(rawPosition, isPlaying, player.Speed,
+                Se.Settings.General.CurrentFrameRate, nowTimestamp, Stopwatch.Frequency, playbackRestarted);
+        }
+        else
+        {
+            _repeatPlaybackPlayheadMonitor.Reset();
+        }
 
         // A "one frame back/forward with play" blip is running (see VideoOneFrameWithPlay): mpv is
         // genuinely playing, but only for the length of the frame that was just stepped to, and the
@@ -28695,6 +28711,15 @@ public partial class MainViewModel :
                         {
                             if (seekPosition.HasValue)
                             {
+                                var rawPosition = vp.VideoPlayer.Position;
+                                if (IsSmpteTimingEnabled)
+                                {
+                                    rawPosition = rawPosition * 1000.0 / 1001.0;
+                                }
+
+                                _repeatPlaybackPlayheadMonitor.BeginSeek(rawPosition, seekPosition.Value,
+                                    vp.VideoPlayer.Speed, Se.Settings.General.CurrentFrameRate,
+                                    Stopwatch.GetTimestamp(), _playSelectionItem.Index == 0);
                                 vp.Position = seekPosition.Value;
                                 PinPlayheadTo(seekPosition.Value);
                             }

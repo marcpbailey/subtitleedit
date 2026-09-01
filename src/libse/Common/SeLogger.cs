@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -7,7 +8,27 @@ namespace Nikse.SubtitleEdit.Core.Common
 {
     public static class SeLogger
     {
+        public static event Action<string> DebugMessage;
+
         public static string ErrorFile => Path.Combine(Configuration.DataDirectory, "error-log.txt");
+
+        public static void Debug(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+            {
+                return;
+            }
+
+            Trace.WriteLine("DEBUG: " + message);
+            try
+            {
+                DebugMessage?.Invoke(message);
+            }
+            catch
+            {
+                // Diagnostic subscribers must never affect the application.
+            }
+        }
 
         public static void Error(Exception exception, string message = null)
         {
