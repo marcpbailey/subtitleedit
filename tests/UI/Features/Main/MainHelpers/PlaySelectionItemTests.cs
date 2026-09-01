@@ -35,6 +35,32 @@ public class PlaySelectionItemTests
     }
 
     [Fact]
+    public void ShouldSeekToCurrentStart_WhenTimerLandsInsideNextSubtitle_DoesNotSeekBackward()
+    {
+        var first = MakeSubtitle(1, 2);
+        var second = MakeSubtitle(3, 4);
+        var item = new PlaySelectionItem([first, second], first.EndTime, false);
+        const double playerPosition = 3.5;
+
+        Assert.Same(second, item.GetNextSubtitle(playerPosition));
+
+        Assert.False(item.ShouldSeekToCurrentStart(playerPosition));
+    }
+
+    [Fact]
+    public void ShouldSeekToCurrentStart_WhenTimerLandsBeforeNextSubtitle_SeeksForward()
+    {
+        var first = MakeSubtitle(1, 2);
+        var second = MakeSubtitle(3, 4);
+        var item = new PlaySelectionItem([first, second], first.EndTime, false);
+        const double playerPosition = 2.5;
+
+        Assert.Same(second, item.GetNextSubtitle(playerPosition));
+
+        Assert.True(item.ShouldSeekToCurrentStart(playerPosition));
+    }
+
+    [Fact]
     public void GetNextSubtitle_AfterLastSubtitle_LoopsToFirst()
     {
         var first = MakeSubtitle(1, 2);
@@ -48,6 +74,7 @@ public class PlaySelectionItemTests
         Assert.Same(first, next);
         Assert.Equal(0, item.Index);
         Assert.Equal(first.EndTime.TotalSeconds, item.EndSeconds);
+        Assert.True(item.ShouldSeekToCurrentStart(second.EndTime.TotalSeconds));
     }
 
     private static SubtitleLineViewModel MakeSubtitle(double startSeconds, double endSeconds) =>

@@ -52,7 +52,7 @@ public class PlaySelectionItem
         return Subtitles[Index].StartTime.TotalSeconds;
     }
 
-    public bool HasGapOrIsFirst()
+    public bool ShouldSeekToCurrentStart(double playerPositionInSeconds)
     {
         if (Index < 1)
         {
@@ -62,6 +62,7 @@ public class PlaySelectionItem
         var previousEnd = Subtitles[Index-1].EndTime.TotalMilliseconds;
         var currentStart = Subtitles[Index].StartTime.TotalMilliseconds;
         
-        return currentStart - previousEnd > 100;
+        return currentStart - previousEnd > 100 &&
+               currentStart / 1000.0 > playerPositionInSeconds;
     }
 }

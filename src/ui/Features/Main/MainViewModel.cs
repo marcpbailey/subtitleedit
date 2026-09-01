@@ -28693,7 +28693,7 @@ public partial class MainViewModel :
                         }
                         else
                         {
-                            if (_playSelectionItem.HasGapOrIsFirst())
+                            if (_playSelectionItem.ShouldSeekToCurrentStart(mediaPlayerSeconds))
                             {
                                 vp.Position = p.StartTime.TotalSeconds;
                             }
