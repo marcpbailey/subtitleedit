@@ -8,9 +8,8 @@ namespace Nikse.SubtitleEdit.Core.Common
 {
     public static class SeLogger
     {
-        public static event Action<string> DebugMessage;
-
         public static string ErrorFile => Path.Combine(Configuration.DataDirectory, "error-log.txt");
+        public static string DebugFile => Path.Combine(Configuration.DataDirectory, "debug-log.txt");
 
         public static void Debug(string message)
         {
@@ -22,11 +21,14 @@ namespace Nikse.SubtitleEdit.Core.Common
             Trace.WriteLine("DEBUG: " + message);
             try
             {
-                DebugMessage?.Invoke(message);
+                using (var writer = new StreamWriter(DebugFile, true, Encoding.UTF8))
+                {
+                    writer.WriteLine($"{DateTime.Now.ToString(CultureInfo.InvariantCulture)} [DEBUG] {message}");
+                }
             }
             catch
             {
-                // Diagnostic subscribers must never affect the application.
+                // Diagnostics must never affect the application.
             }
         }
 
