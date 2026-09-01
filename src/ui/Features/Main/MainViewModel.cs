@@ -28668,7 +28668,7 @@ public partial class MainViewModel :
 
                     if (_playSelectionItem != null && mediaPlayerSeconds >= _playSelectionItem.EndSeconds)
                     {
-                        var p = _playSelectionItem.GetNextSubtitle(mediaPlayerSeconds);
+                        var p = _playSelectionItem.GetNextSubtitle(mediaPlayerSeconds, out var seekPosition);
                         if (p == null)
                         {
                             PauseVideoAndFreezePlayhead(vp);
@@ -28693,9 +28693,9 @@ public partial class MainViewModel :
                         }
                         else
                         {
-                            if (_playSelectionItem.ShouldSeekToCurrentStart(mediaPlayerSeconds))
+                            if (seekPosition.HasValue)
                             {
-                                vp.Position = p.StartTime.TotalSeconds;
+                                vp.Position = seekPosition.Value;
                             }
 
                             Dispatcher.UIThread.Post(() => { SubtitleGrid.ScrollIntoView(p); });

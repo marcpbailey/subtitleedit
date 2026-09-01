@@ -18,8 +18,12 @@ public class PlaySelectionItem
         Loop = loop;
     }
 
-    public SubtitleLineViewModel? GetNextSubtitle(double playerPositionInSeconds)
+    public SubtitleLineViewModel? GetNextSubtitle(
+        double playerPositionInSeconds,
+        out double? seekPositionInSeconds)
     {
+        seekPositionInSeconds = null;
+
         // Start after the current subtitle and require the candidate to extend beyond the playhead.
         // At an exact end boundary, selecting the current subtitle again can seek back to its start.
         var nextIndex = Subtitles.FindIndex(Index + 1, s => s.EndTime.TotalSeconds > playerPositionInSeconds);
@@ -28,6 +32,7 @@ public class PlaySelectionItem
             Index = nextIndex;
             var s = Subtitles[Index];
             EndSeconds = s.EndTime.TotalSeconds;
+            seekPositionInSeconds = GetSeekPosition(playerPositionInSeconds);
             return s;
         }
         
@@ -36,6 +41,7 @@ public class PlaySelectionItem
             Index = 0;
             var s = Subtitles[Index];
             EndSeconds = s.EndTime.TotalSeconds;
+            seekPositionInSeconds = s.StartTime.TotalSeconds;
             return s;
         }
 
@@ -52,19 +58,16 @@ public class PlaySelectionItem
         return Subtitles[Index].StartTime.TotalSeconds;
     }
 
-    public bool ShouldSeekToCurrentStart(double playerPositionInSeconds)
+    private double? GetSeekPosition(double playerPositionInSeconds)
     {
-        if (Index < 1)
-        {
-            return true;
-        }
-
         var previousEnd = Subtitles[Index-1].EndTime.TotalMilliseconds;
         var currentStart = Subtitles[Index].StartTime;
         
         // A late timer can already be inside the next cue. Seeking to that cue's start would
         // rewind by the variable overshoot amount, which grows more likely at higher speed.
         return currentStart.TotalMilliseconds - previousEnd > 100 &&
-               currentStart.TotalSeconds > playerPositionInSeconds;
+               currentStart.TotalSeconds > playerPositionInSeconds
+            ? currentStart.TotalSeconds
+            : null;
     }
 }
