@@ -28696,6 +28696,7 @@ public partial class MainViewModel :
                             if (seekPosition.HasValue)
                             {
                                 vp.Position = seekPosition.Value;
+                                PinPlayheadTo(seekPosition.Value);
                             }
 
                             Dispatcher.UIThread.Post(() => { SubtitleGrid.ScrollIntoView(p); });
