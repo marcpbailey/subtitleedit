@@ -806,6 +806,9 @@ public partial class MainViewModel :
     // FCCD: the open container document (e.g. MKV) when one is open; null on the standalone
     // subtitle path. The loaded Subtitle is a view onto the active track of this document.
     private IContainerDocument? _containerDocument;
+    private string? _openMatroskaFileName;
+
+    private bool IsContainerDocumentActive => _containerDocument != null;
 
     private bool IsEmpty => Subtitles.Count == 0 || (Subtitles.Count == 1 && string.IsNullOrEmpty(Subtitles[0].Text));
 
@@ -21146,6 +21149,10 @@ public partial class MainViewModel :
     /// <summary>
     /// OpenSubtitle - open subtitle file, video file is optional.
     /// </summary>
+    // OS activation shares the normal open path, including the upstream in-flight guard.
+    public Task OpenFileFromActivation(string fileName) =>
+        string.IsNullOrEmpty(fileName) ? Task.CompletedTask : SubtitleOpen(fileName);
+
     public async Task SubtitleOpen(
         string fileName,
         string? videoFileName = null,
