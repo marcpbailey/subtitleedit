@@ -275,6 +275,12 @@ public static class DependencyInjectionExtensions
         collection.AddTransient<IWindowService, WindowService>();
         collection.AddTransient<IZipUnpacker, ZipUnpacker>();
 
+        // FCCD container-document services use the same configured ffmpeg binary as the
+        // rest of Subtitle Edit while leaving the provider replaceable by a host.
+        collection.AddSingleton<Nikse.SubtitleEdit.Containers.IFfmpegPathProvider, Nikse.SubtitleEdit.Logic.Media.SeFfmpegPathProvider>();
+        collection.AddSingleton(_ => Nikse.SubtitleEdit.Containers.TrackCodecRegistry.Default);
+        collection.AddSingleton(_ => Nikse.SubtitleEdit.Containers.ContainerFormatRegistry.Default);
+
         // Download services
         // These two take an HttpClient like every other downloader, so they must be
         // registered the same way - plain AddTransient resolved the default client and
