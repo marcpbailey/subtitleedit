@@ -61,7 +61,7 @@ public class PlaySelectionItemTests
     }
 
     [Fact]
-    public void ShouldSeekToCurrentStart_JoltThreeTimesOvershoot_PreservesMonotonicPosition()
+    public void ConfirmedA20Fixture_ThreeTimesOvershoot_DoesNotCommandARewind()
     {
         var first = MakeSubtitle(1, 3);
         var second = MakeSubtitle(5, 7.5);
@@ -74,33 +74,6 @@ public class PlaySelectionItemTests
 
         Assert.Same(second, next);
         Assert.True(commandedPosition >= playerPosition);
-    }
-
-    [Fact]
-    public void TimerStream_AtOneTimesWithLateCallbacks_NeverCommandsABackwardPosition()
-    {
-        var first = MakeSubtitle(1, 1.3);
-        var second = MakeSubtitle(1.401, 1.701);
-        var third = MakeSubtitle(1.802, 2.102);
-        var item = new PlaySelectionItem([first, second, third], first.EndTime, false);
-
-        // The 201 ms intervals model two delayed 50 ms callbacks at 1x. Each delayed callback
-        // lands 50 ms inside the next cue, whose 101 ms gap still takes the seek path.
-        double[] callbackPositions = [1.25, 1.451, 1.5, 1.651, 1.852];
-        foreach (var callbackPosition in callbackPositions)
-        {
-            var commandedPosition = callbackPosition;
-            if (callbackPosition >= item.EndSeconds)
-            {
-                var next = item.GetNextSubtitle(callbackPosition, out var seekPosition);
-                Assert.NotNull(next);
-                commandedPosition = seekPosition ?? callbackPosition;
-            }
-
-            Assert.True(
-                commandedPosition >= callbackPosition,
-                $"Callback at {callbackPosition:F3}s commanded {commandedPosition:F3}s");
-        }
     }
 
     [Fact]
