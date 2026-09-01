@@ -28587,6 +28587,19 @@ public partial class MainViewModel :
         _updateAudioVisualizer = true;
     }
 
+    private static bool IsSortedByStart(IList<SubtitleLineViewModel> subtitles)
+    {
+        for (var i = 1; i < subtitles.Count; i++)
+        {
+            if (subtitles[i - 1].StartTime > subtitles[i].StartTime)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     // The start time the GRABBED cue should take to sit one min-gap PAST the target cue in the drag direction
     // (after it when dragging down, before it when dragging up). 0-floored. Single- and multi-cue, live and
     // on-drop, all anchor through this so the feel is identical everywhere.
@@ -29038,7 +29051,8 @@ public partial class MainViewModel :
         if (targetIndex >= 0 && targetIndex < Subtitles.Count)
         {
             var beforeTarget = Subtitles[targetIndex].StartTime - minGap;
-            anchor = prev == null ? beforeTarget : Math.Min(prev.EndTime + minGap, beforeTarget);
+            var afterPrevious = prev?.EndTime + minGap;
+            anchor = afterPrevious == null || afterPrevious <= beforeTarget ? beforeTarget : afterPrevious.Value;
         }
         else
         {
