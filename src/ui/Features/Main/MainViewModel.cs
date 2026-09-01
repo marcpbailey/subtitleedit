@@ -28180,14 +28180,16 @@ public partial class MainViewModel :
         }
 
         var nowTimestamp = Stopwatch.GetTimestamp();
+        double? sampledPlaybackSpeed = null;
         var repeatPlaybackActive = _playSelectionItem?.Loop == true;
         if (repeatPlaybackActive)
         {
             var player = vp.VideoPlayer;
+            sampledPlaybackSpeed = player.Speed;
             var playbackRestarted = _repeatPlaybackPlayheadMonitor.HasPendingSeek &&
                                     player.SupportsPlaybackRestartEvents &&
                                     player.HasPlaybackRestartedSince(_repeatPlaybackPlayheadMonitor.PendingSeekTimestamp);
-            _repeatPlaybackPlayheadMonitor.Observe(rawPosition, isPlaying, player.Speed,
+            _repeatPlaybackPlayheadMonitor.Observe(rawPosition, isPlaying, sampledPlaybackSpeed.Value,
                 Se.Settings.General.CurrentFrameRate, nowTimestamp, Stopwatch.Frequency, playbackRestarted);
         }
         else
@@ -28332,7 +28334,7 @@ public partial class MainViewModel :
                 elapsedSeconds = PlayheadMaxForwardStepSeconds;
             }
 
-            var speed = vp.VideoPlayer.Speed;
+            var speed = sampledPlaybackSpeed ?? vp.VideoPlayer.Speed;
             if (speed <= 0)
             {
                 speed = 1.0;
